@@ -1080,6 +1080,28 @@ static bool eval_const(const Expr *e, ConstVal *out)
             return false;
         }
     }
+    // ?: is constant when all three operands are (C11 §6.6p3); the result has the
+    // usual-arithmetic-conversions type of the second and third (§6.5.15p5).
+    case EXPR_COND: {
+        ConstVal c, t, f;
+        if (!eval_const(e->u.cond.condition, &c) || !eval_const(e->u.cond.then_expr, &t) ||
+            !eval_const(e->u.cond.else_expr, &f))
+            return false;
+        const ConstVal *pick = cv_is_zero(&c) ? &f : &t;
+        if ((t.is_real && t.is_ld) || (f.is_real && f.is_ld)) {
+            cv_set_ld(out, const_as_ld(pick));
+            return true;
+        }
+        if (t.is_real || f.is_real) {
+            cv_set_real(out, const_as_real(pick));
+            if (e->type)
+                round_float(unalias(e->type)->kind, out);
+            return true;
+        }
+        TypeKind k = common_kind(promote_kind(t.kind), promote_kind(f.kind));
+        cv_set_int(out, k, cv_convert(pick, k));
+        return true;
+    }
     // sizeof and _Alignof yield size_t, an unsigned type; size_kind() matches the type
     // the typechecker annotates on these expressions (see semantic/expressions.c).
     case EXPR_SIZEOF_TYPE:
