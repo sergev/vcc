@@ -529,7 +529,7 @@ Expr *import_expr(WFILE *input)
     check_input(input, "expr tag");
     if (tag == TAG_EOL)
         return NULL;
-    if (tag < TAG_EXPR || tag > TAG_EXPR + EXPR_CO_OP) {
+    if (tag < TAG_EXPR || tag > TAG_EXPR + EXPR_OFFSETOF) {
         bad_input("tag 0x%zx where TAG_EXPR belongs", tag);
     }
     ExprKind kind = (ExprKind)(tag - TAG_EXPR);
@@ -618,6 +618,13 @@ Expr *import_expr(WFILE *input)
     case EXPR_VA_CLASS:
         expr->u.va_class = import_type(input);
         break;
+    case EXPR_OFFSETOF: {
+        expr->u.offset_of.type = import_type(input);
+        Designator **next_d    = &expr->u.offset_of.member;
+        while ((*next_d = import_designator(input)) != NULL)
+            next_d = &(*next_d)->next;
+        break;
+    }
     case EXPR_YIELD:
         expr->u.yield_expr = import_expr(input);
         break;

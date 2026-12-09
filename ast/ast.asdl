@@ -96,6 +96,9 @@ module AST {
          | Yield(Expr? expr)
          | Await(Expr expr)
          | CoOp(CoOp op, Expr* args)
+         -- __builtin_offsetof(type, member-designator), C11 §7.19p3's offsetof: the byte
+         -- offset of a member, `.x', `[i]' and all, as an integer constant expression
+         | Offsetof(Type type, Designator* member)
          attributes(Type? type, SrcLoc loc)
 
     CoOp = Init | Alloca | Resume | Cancel | Destroy | Done | Value | Result | Sizeof | Alignof

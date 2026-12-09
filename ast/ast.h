@@ -298,7 +298,8 @@ typedef enum {
     EXPR_VA_CLASS, // __builtin_va_class(type): the target's argument class, for va_arg
     EXPR_YIELD,    // vcc extension: _Yield [expr]
     EXPR_AWAIT,    // vcc extension: _Await expr
-    EXPR_CO_OP     // vcc extension: __co_init(...) ... __co_alignof(...)
+    EXPR_CO_OP,    // vcc extension: __co_init(...) ... __co_alignof(...)
+    EXPR_OFFSETOF  // __builtin_offsetof(type, member-designator)
 } ExprKind;
 
 // The coroutine operations, in the order of their tokens (TOKEN_CO_INIT ...).
@@ -435,6 +436,11 @@ struct Expr {
             Expr *controlling_expr;
             GenericAssoc *associations;
         } generic;
+        struct {
+            Type *type;
+            Designator *member; /* a name, then names and array indices */
+            long offset;        /* in bytes, set by typecheck */
+        } offset_of;
     } u;
     Type *type; // for typecheck
 };

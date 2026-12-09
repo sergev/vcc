@@ -293,6 +293,10 @@ void free_expression(Expr *expr)
         case EXPR_CO_OP:
             free_expression(expr->u.co_op.args);
             break;
+        case EXPR_OFFSETOF:
+            free_type(expr->u.offset_of.type);
+            free_designator(expr->u.offset_of.member);
+            break;
         }
         free_type(expr->type);
         xfree(expr);

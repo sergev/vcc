@@ -141,7 +141,8 @@ static bool is_constant_expression(const Expr *expression)
 
     case EXPR_ALIGNOF:
     case EXPR_VA_CLASS:
-        /* _Alignof(type) and __builtin_va_class(type) are always constant */
+    case EXPR_OFFSETOF:
+        /* _Alignof(type), __builtin_va_class(type) and __builtin_offsetof are constant */
         return true;
 
     case EXPR_GENERIC:
@@ -680,6 +681,7 @@ static bool starts_expression(int token)
     case TOKEN_SIZEOF:
     case TOKEN_ALIGNOF:
     case TOKEN_VA_CLASS:
+    case TOKEN_OFFSETOF:
     case TOKEN_YIELD:
     case TOKEN_AWAIT:
         return true;
@@ -794,6 +796,26 @@ Expr *parse_unary_expression()
         expect_token(TOKEN_LPAREN);
         Expr *result       = new_expression(EXPR_VA_CLASS);
         result->u.va_class = parse_type_name();
+        expect_token(TOKEN_RPAREN);
+        result->loc = loc;
+        return result;
+    } else if (current_token == TOKEN_OFFSETOF) {
+        // __builtin_offsetof '(' type_name ',' IDENTIFIER designator* ')' -- C11 §7.19p3's
+        // member-designator, an identifier followed by `.name' and `[expr]' parts.
+        advance_token();
+        expect_token(TOKEN_LPAREN);
+        Expr *result                 = new_expression(EXPR_OFFSETOF);
+        result->u.offset_of.type     = parse_type_name();
+        expect_token(TOKEN_COMMA);
+        Designator *first            = new_designator(DESIGNATOR_FIELD);
+        first->u.name                = xstrdup(current_lexeme);
+        expect_token(TOKEN_IDENTIFIER);
+        result->u.offset_of.member   = first;
+        Designator **tail            = &first->next;
+        while (current_token == TOKEN_DOT || current_token == TOKEN_LBRACKET) {
+            *tail = parse_designator();
+            tail  = &(*tail)->next;
+        }
         expect_token(TOKEN_RPAREN);
         result->loc = loc;
         return result;

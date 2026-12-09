@@ -49,6 +49,7 @@ enum {
     TOKEN_ALIGNAS,              // _Alignas
     TOKEN_ALIGNOF,              // _Alignof
     TOKEN_VA_CLASS,             // __builtin_va_class
+    TOKEN_OFFSETOF,             // __builtin_offsetof
     TOKEN_ATOMIC,               // _Atomic
     TOKEN_AWAIT,                // _Await (vcc extension)
     TOKEN_BOOL,                 // _Bool

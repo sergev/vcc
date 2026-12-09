@@ -461,6 +461,84 @@ Expr *typecheck_call_args(const Type *fn_type, Expr *args, const char *name)
 
 static Expr *typecheck_expr(Expr *e);
 
+// __builtin_offsetof(type, member-designator), the <stddef.h> offsetof (C11 §7.19p3): walk
+// the designator through the struct table, adding each member's offset and each element's
+// stride, to a byte offset.  The classic `(size_t)&((T *)0)->m' cannot be used: on a
+// word-addressed target a pointer's value is no byte address.  With `diagnose' an error is
+// fatal; without, it returns false -- eval_const() folds an offsetof that nothing has
+// typechecked yet (an array bound, a static initializer) through here.
+bool offsetof_value(const Expr *e, bool diagnose, long *out)
+{
+    const Type *cur = e->u.offset_of.type;
+    long offset     = 0;
+    for (const Designator *d = e->u.offset_of.member; d; d = d->next) {
+        const Type *u = unalias(cur);
+        if (d->kind == DESIGNATOR_FIELD) {
+            if (u->kind != TYPE_STRUCT && u->kind != TYPE_UNION) {
+                if (diagnose)
+                    fatal_error("'__builtin_offsetof' names member '%s' of '%s', which is not "
+                                "a structure or union",
+                                d->u.name, type_to_c(cur));
+                return false;
+            }
+            if (!is_complete(u)) {
+                if (diagnose)
+                    fatal_error("'__builtin_offsetof' of incomplete type '%s'", type_to_c(cur));
+                return false;
+            }
+            const FieldDef *m = structtab_find(u->u.struct_t.name)->members;
+            while (m && !(m->name && strcmp(m->name, d->u.name) == 0))
+                m = m->next;
+            if (!m) {
+                if (diagnose)
+                    fatal_error("no member named '%s' in '%s'", d->u.name, type_to_c(u));
+                return false;
+            }
+            if (m->bf.width) {
+                if (diagnose)
+                    fatal_error("cannot compute the offset of bit-field '%s'", d->u.name);
+                return false;
+            }
+            offset += m->offset;
+            cur = m->type;
+        } else {
+            long index;
+            if (u->kind != TYPE_ARRAY) {
+                if (diagnose)
+                    fatal_error("'__builtin_offsetof' subscripts '%s', which is not an array",
+                                type_to_c(cur));
+                return false;
+            }
+            if (!try_eval_const_int(d->u.expr, &index)) {
+                if (diagnose)
+                    fatal_error("array index in '__builtin_offsetof' is not an integer "
+                                "constant expression");
+                return false;
+            }
+            offset += index * (long)get_size(u->u.array.element);
+            cur = u->u.array.element;
+        }
+    }
+    *out = offset;
+    return true;
+}
+
+static Expr *typecheck_offsetof(Expr *e)
+{
+    e->u.offset_of.type = check_type_name(e->u.offset_of.type);
+    for (Designator *d = e->u.offset_of.member; d; d = d->next) {
+        if (d->kind == DESIGNATOR_ARRAY) {
+            d->u.expr = typecheck_and_decay(d->u.expr);
+            if (!is_integer(d->u.expr->type))
+                fatal_error("array index in '__builtin_offsetof' is not an integer");
+        }
+    }
+    offsetof_value(e, true, &e->u.offset_of.offset);
+    free_type(e->type);
+    e->type = new_type(size_kind(), __func__, __FILE__, __LINE__);
+    return e;
+}
+
 // Typecheck every `sizeof expr' in an array dimension, so try_eval_const_int() can size
 // its operand: the dimension is folded by resolve_typedef_names() before anything has
 // typechecked it, and eval_const() cannot size an untyped operand.  Only the sizeof nodes
@@ -1072,6 +1150,8 @@ static Expr *typecheck_expr_at(Expr *e)
         e->type = new_type(TYPE_INT, __func__, __FILE__, __LINE__);
         return e;
     }
+    case EXPR_OFFSETOF:
+        return typecheck_offsetof(e);
     case EXPR_YIELD:
         return typecheck_yield(e);
     case EXPR_AWAIT:

@@ -50,6 +50,7 @@ static const char *expr_kind_str[] = {
     [EXPR_YIELD]        = "Yield",
     [EXPR_AWAIT]        = "Await",
     [EXPR_CO_OP]        = "CoOp",
+    [EXPR_OFFSETOF]     = "Offsetof",
 };
 
 const char *co_op_name[] = {
@@ -519,6 +520,19 @@ void print_expression(FILE *fd, const Expr *expr, int indent)
         break;
     case EXPR_VA_CLASS:
         print_type(fd, expr->u.va_class, indent + 2);
+        break;
+    case EXPR_OFFSETOF:
+        print_type(fd, expr->u.offset_of.type, indent + 2);
+        for (const Designator *d = expr->u.offset_of.member; d; d = d->next) {
+            if (d->kind == DESIGNATOR_FIELD) {
+                print_indent(fd, indent + 2);
+                fprintf(fd, "Member: %s\n", d->u.name);
+            } else {
+                print_indent(fd, indent + 2);
+                fprintf(fd, "Index:\n");
+                print_expression(fd, d->u.expr, indent + 4);
+            }
+        }
         break;
     case EXPR_YIELD:
         if (expr->u.yield_expr)

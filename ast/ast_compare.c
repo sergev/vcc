@@ -348,6 +348,9 @@ bool compare_expr(const Expr *a, const Expr *b)
         return compare_expr(a->u.await_expr, b->u.await_expr);
     case EXPR_CO_OP:
         return a->u.co_op.op == b->u.co_op.op && compare_expr(a->u.co_op.args, b->u.co_op.args);
+    case EXPR_OFFSETOF:
+        return compare_type(a->u.offset_of.type, b->u.offset_of.type) &&
+               compare_designator(a->u.offset_of.member, b->u.offset_of.member);
     }
     return compare_type(a->type, b->type);
 }

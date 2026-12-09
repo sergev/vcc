@@ -385,6 +385,12 @@ Expr *clone_expression(const Expr *expr)
         result->u.co_op.op   = expr->u.co_op.op;
         result->u.co_op.args = clone_expression(expr->u.co_op.args);
         break;
+    case EXPR_OFFSETOF:
+        result->u.offset_of.type =
+            clone_type(expr->u.offset_of.type, __func__, __FILE__, __LINE__);
+        result->u.offset_of.member = clone_designator(expr->u.offset_of.member);
+        result->u.offset_of.offset = expr->u.offset_of.offset;
+        break;
     }
     result->type = clone_type(expr->type, __func__, __FILE__, __LINE__);
     result->next = clone_expression(expr->next);

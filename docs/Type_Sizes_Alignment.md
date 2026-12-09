@@ -115,7 +115,9 @@ The compiler lays out a struct by placing each member, in declaration order, at 
 next offset that is a multiple of the member's alignment. The struct's alignment is the
 strictest alignment of its members, and its size is rounded up to a multiple of that
 alignment. The `offsetof` macro (from `<stddef.h>`) returns the byte offset of each
-member including any padding. The code is `register_struct_type` in
+member including any padding; it is `__builtin_offsetof`, which the compiler works out from
+this layout (`offsetof_value` in `semantic/expressions.c`) rather than the classic
+`(size_t)&((T *)0)->m`, whose value is no byte offset on word-addressed BESM-6. The code is `register_struct_type` in
 `semantic/declarations.c`.
 
 Every layout below was produced by the compiler itself (see "Checking a layout" at the

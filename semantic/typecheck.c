@@ -1124,6 +1124,15 @@ static bool eval_const(const Expr *e, ConstVal *out)
     case EXPR_VA_CLASS:
         cv_set_int(out, TYPE_INT, va_class_of(e->u.va_class));
         return true;
+    case EXPR_OFFSETOF: {
+        // Typechecked, it carries its offset; otherwise (an array bound, a static
+        // initializer) it is worked out here.
+        long off = e->u.offset_of.offset;
+        if (!e->type && !offsetof_value(e, false, &off))
+            return false;
+        cv_set_int(out, size_kind(), (uint64_t)off);
+        return true;
+    }
     default:
         return false;
     }

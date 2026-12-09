@@ -4,8 +4,8 @@
 // doc/C_Compiler_Issues.md has the account; the code there was written around every one,
 // so a regression here is a miscompile in a real program, often a silent one.
 //
-// The last three (sizeof of an expression in an array bound, ?: in a constant expression,
-// flexible array members) were vcc's own, found while checking the rest.
+// The last four (sizeof of an expression in an array bound, ?: in a constant expression,
+// flexible array members, offsetof) were vcc's own, found while checking the rest.
 //
 #include "codegen_test.h"
 
@@ -299,6 +299,39 @@ TEST_F(CodegenTest, V7FlexibleArrayMember)
             copy = local;
             printf("%d %d %d\n", gs.n, gz.n, copy.n);
             printf("%s\n", p->d + 1);
+            return 0;
+        }
+    )"));
+}
+
+// offsetof is a byte offset: <stddef.h>'s old `(size_t)&((T *)0)->m' gave a word index for
+// a word member and fat-pointer bits for a char one.  It agrees with the pointer difference.
+TEST_F(CodegenTest, V7Offsetof)
+{
+    SKIP_IF_NO_UNIX_RUN_TOOLS();
+    EXPECT_EQ("0 6 12 13 114 54\n14 114 108 12\ncase ok\n1 1\n", CompileAndRunUnix(R"(
+        #include <stdio.h>
+        #include <stddef.h>
+        struct in { char tag; int v[4]; };
+        struct s { int a; long b; char c; char name[8]; struct in sub[3]; int z; };
+        union u { char c; int i; struct in x; };
+        char bound[offsetof(struct s, name) + 1];
+        static size_t st = offsetof(struct s, z);
+        enum { EZ = offsetof(struct s, sub[2].v[3]) };
+        int main(void) {
+            printf("%d %d %d %d %d %d\n", (int)offsetof(struct s, a), (int)offsetof(struct s, b),
+                   (int)offsetof(struct s, c), (int)offsetof(struct s, name),
+                   (int)offsetof(struct s, z), (int)offsetof(struct s, sub[1].tag));
+            printf("%d %d %d %d\n", (int)sizeof bound, (int)st, EZ,
+                   (int)offsetof(union u, x.v[1]));
+            switch (6) {
+            case offsetof(struct s, b):
+                printf("case ok\n");
+            }
+            struct s obj;
+            char *base = (char *)&obj;
+            printf("%d %d\n", (char *)&obj.z - base == (long)offsetof(struct s, z),
+                   (char *)&obj.sub[2].v[3] - base == (long)offsetof(struct s, sub[2].v[3]));
             return 0;
         }
     )"));

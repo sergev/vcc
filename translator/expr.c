@@ -2048,6 +2048,8 @@ static Tac_Val *gen_expr_at(TacCtx *ctx, Expr *e)
         return val_size(get_alignment(e->u.align_of));
     case EXPR_VA_CLASS:
         return val_int(va_class_of(e->u.va_class));
+    case EXPR_OFFSETOF:
+        return val_size((uint64_t)e->u.offset_of.offset);
     case EXPR_FIELD_ACCESS: {
         if (access_bitfield(e))
             return gen_bitfield_read(ctx, e);

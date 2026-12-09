@@ -493,6 +493,13 @@ void export_expr(WFILE *fd, Expr *expr)
         }
         wputw(TAG_EOL, fd);
         break;
+    case EXPR_OFFSETOF:
+        export_type(fd, expr->u.offset_of.type);
+        for (Designator *d = expr->u.offset_of.member; d; d = d->next) {
+            export_designator(fd, d);
+        }
+        wputw(TAG_EOL, fd);
+        break;
     }
     export_type(fd, expr->type);
 }

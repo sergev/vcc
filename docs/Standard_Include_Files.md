@@ -148,7 +148,7 @@ The bedrock header. It defines the types that pervade the rest of the library:
 | `wchar_t` | `int` (32-bit) | a wide character |
 | `max_align_t` | `struct { long long; long double; }` | a type with the strictest alignment (16 bytes) |
 | `NULL` | `((void *)0)` | the null pointer constant |
-| `offsetof(type, member)` | — | byte offset of a member within a struct |
+| `offsetof(type, member)` | `__builtin_offsetof(type, member)` | byte offset of a member within a struct; `member` may be `a.b[2].c` |
 
 `<stddef.h>` is the *canonical home* of `size_t`, `ptrdiff_t`, and `wchar_t`: other headers
 that need them `#include <stddef.h>` rather than redefining them (see

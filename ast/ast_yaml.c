@@ -900,6 +900,25 @@ static void export_expr(FILE *fd, Expr *expr, int level)
         fprintf(fd, "type:\n");
         export_type(fd, expr->u.va_class, level + 2);
         break;
+    case EXPR_OFFSETOF:
+        fprintf(fd, "offsetof\n");
+        print_indent(fd, level + 1);
+        fprintf(fd, "type:\n");
+        export_type(fd, expr->u.offset_of.type, level + 2);
+        print_indent(fd, level + 1);
+        fprintf(fd, "member:\n");
+        for (Designator *des = expr->u.offset_of.member; des; des = des->next) {
+            print_indent(fd, level + 2);
+            fprintf(fd, "- kind: %s\n", des->kind == DESIGNATOR_ARRAY ? "array" : "field");
+            if (des->kind == DESIGNATOR_ARRAY) {
+                print_indent(fd, level + 3);
+                fprintf(fd, "expr:\n");
+                export_expr(fd, des->u.expr, level + 4);
+            } else {
+                export_ident(fd, des->u.name, level + 3);
+            }
+        }
+        break;
     case EXPR_GENERIC:
         fprintf(fd, "generic\n");
         print_indent(fd, level + 1);

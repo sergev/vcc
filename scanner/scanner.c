@@ -212,6 +212,7 @@ static int is_keyword(const char *str)
         { "_Static_assert", TOKEN_STATIC_ASSERT },
         { "_Thread_local", TOKEN_THREAD_LOCAL },
         { "_Yield", TOKEN_YIELD },
+        { "__builtin_offsetof", TOKEN_OFFSETOF },
         { "__builtin_va_class", TOKEN_VA_CLASS },
         { "__co_alignof", TOKEN_CO_ALIGNOF },
         { "__co_alloca", TOKEN_CO_ALLOCA },
@@ -893,6 +894,8 @@ const char *token_name(int token)
         return "'_Alignof'";
     case TOKEN_VA_CLASS:
         return "'__builtin_va_class'";
+    case TOKEN_OFFSETOF:
+        return "'__builtin_offsetof'";
     case TOKEN_ATOMIC:
         return "'_Atomic'";
     case TOKEN_AWAIT:

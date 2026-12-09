@@ -59,6 +59,7 @@ add_executable(semantic-tests
    test/chapter17_tests.cpp
    test/const_expr_tests.cpp
    test/flexible_tests.cpp
+   test/offsetof_tests.cpp
    test/chapter18_tests.cpp
    test/diagnostic_tests.cpp
 )

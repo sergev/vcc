@@ -769,6 +769,12 @@ static void export_expr(FILE *fd, Expr *expr, int parent_id)
     case EXPR_CO_OP:
         fprintf(fd, "%s", co_op_name[expr->u.co_op.op]);
         break;
+    case EXPR_OFFSETOF:
+        fprintf(fd, "offsetof");
+        for (const Designator *d = expr->u.offset_of.member; d; d = d->next)
+            if (d->kind == DESIGNATOR_FIELD)
+                fprintf(fd, " .%s", d->u.name);
+        break;
     }
     fprintf(fd, "\", shape=oval];\n");
     fprintf(fd, "  n%d -> n%d [label=\"expr\"];\n", parent_id, id);
@@ -864,6 +870,12 @@ static void export_expr(FILE *fd, Expr *expr, int parent_id)
     case EXPR_CO_OP:
         for (Expr *arg = expr->u.co_op.args; arg; arg = arg->next)
             export_expr(fd, arg, id);
+        break;
+    case EXPR_OFFSETOF:
+        export_type(fd, expr->u.offset_of.type, id);
+        for (Designator *d = expr->u.offset_of.member; d; d = d->next)
+            if (d->kind == DESIGNATOR_ARRAY)
+                export_expr(fd, d->u.expr, id);
         break;
     }
     if (expr->type) {
