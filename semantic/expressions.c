@@ -461,6 +461,41 @@ Expr *typecheck_call_args(const Type *fn_type, Expr *args, const char *name)
 
 static Expr *typecheck_expr(Expr *e);
 
+// Typecheck every `sizeof expr' in an array dimension, so try_eval_const_int() can size
+// its operand: the dimension is folded by resolve_typedef_names() before anything has
+// typechecked it, and eval_const() cannot size an untyped operand.  Only the sizeof nodes
+// are checked -- their operands are unevaluated -- so the rest of a dimension that is no
+// constant (a parameter, say) is left as it was.  Returns the possibly replaced root.
+Expr *type_sizeof_operands(Expr *e)
+{
+    if (!e)
+        return e;
+    switch (e->kind) {
+    case EXPR_SIZEOF_EXPR:
+        if (!e->u.sizeof_expr->type)
+            e = typecheck_expr(e);
+        break;
+    case EXPR_UNARY_OP:
+        e->u.unary_op.expr = type_sizeof_operands(e->u.unary_op.expr);
+        break;
+    case EXPR_BINARY_OP:
+        e->u.binary_op.left  = type_sizeof_operands(e->u.binary_op.left);
+        e->u.binary_op.right = type_sizeof_operands(e->u.binary_op.right);
+        break;
+    case EXPR_COND:
+        e->u.cond.condition = type_sizeof_operands(e->u.cond.condition);
+        e->u.cond.then_expr = type_sizeof_operands(e->u.cond.then_expr);
+        e->u.cond.else_expr = type_sizeof_operands(e->u.cond.else_expr);
+        break;
+    case EXPR_CAST:
+        e->u.cast.expr = type_sizeof_operands(e->u.cast.expr);
+        break;
+    default:
+        break;
+    }
+    return e;
+}
+
 static Expr *typecheck_expr_at(Expr *e)
 {
     if (semantic_debug) {

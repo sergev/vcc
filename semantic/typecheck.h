@@ -55,6 +55,7 @@ bool try_eval_const_ld(const Expr *e, Float128 *out);
 
 // Expression type-checking — expressions.c
 Expr *typecheck_string(Expr *e);
+Expr *type_sizeof_operands(Expr *e); // give each `sizeof expr' in a dimension its type
 Expr *typecheck_call_args(const Type *fn_type, Expr *args, const char *name);
 Expr *typecheck_and_decay(Expr *e);
 Expr *typecheck_scalar(Expr *e);

@@ -102,6 +102,10 @@ void set_array_size(Type *t, size_t size)
     t->u.array.size->u.literal->u.int_val = size;
 }
 
+// Set while validate_type() checks a parameter of array type, whose outermost
+// dimension is adjusted away and need not be constant.
+static bool param_array;
+
 // Validate a type (recursive).
 void validate_type(const Type *t)
 {
@@ -118,6 +122,14 @@ void validate_type(const Type *t)
         }
         if (unalias(t->u.array.element)->kind == TYPE_FUNCTION) {
             fatal_error("array of functions '%s' is not allowed", type_to_c(t));
+        }
+        bool validating_param = param_array;
+        param_array           = false; // inner dimensions are checked as usual
+        // resolve_typedef_names() folded every constant dimension to a literal.  A
+        // parameter's own dimension is exempt: it becomes a pointer (§6.7.6.3p7).
+        if (t->u.array.size && t->u.array.size->kind != EXPR_LITERAL && !validating_param) {
+            fatal_error("array size is not an integer constant expression "
+                        "(variable-length arrays are not supported)");
         }
         validate_type(t->u.array.element);
         break;
@@ -138,7 +150,9 @@ void validate_type(const Type *t)
             if (p->type->kind == TYPE_VOID && p->name) {
                 fatal_error("parameter '%s' has type 'void'", p->name);
             }
+            param_array = p->type->kind == TYPE_ARRAY;
             validate_type(p->type);
+            param_array = false;
         }
         break;
     case TYPE_VOID:

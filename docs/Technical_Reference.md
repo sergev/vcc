@@ -354,7 +354,7 @@ The messages follow one style, after Clang's:
 | incomplete | `variable 'v' has incomplete type 'struct T'` |
 | misplaced | `'break' statement not in a loop or switch`, `'case' label not in a switch statement` |
 | not constant | `initializer element is not a constant expression` |
-| unsupported | `coroutines are not supported on target 'besm6'` |
+| unsupported | `coroutines are not supported on target 'besm6'`, `array size is not an integer constant expression (variable-length arrays are not supported)` |
 
 ### Semantic analysis (`semantic/`)
 
