@@ -4,8 +4,8 @@
 // doc/C_Compiler_Issues.md has the account; the code there was written around every one,
 // so a regression here is a miscompile in a real program, often a silent one.
 //
-// The last two (sizeof of an expression in an array bound, ?: in a constant expression)
-// were vcc's own, found while checking the rest.
+// The last three (sizeof of an expression in an array bound, ?: in a constant expression,
+// flexible array members) were vcc's own, found while checking the rest.
 //
 #include "codegen_test.h"
 
@@ -266,6 +266,39 @@ TEST_F(CodegenTest, V7ConditionalConstantExpression)
             case 1 ? 3 : 4:
                 printf("case ok\n");
             }
+            return 0;
+        }
+    )"));
+}
+
+// A flexible array member: no size of its own, the rest of a malloc'd block behind it,
+// char and int elements alike, and a struct holding one is copied without it.
+TEST_F(CodegenTest, V7FlexibleArrayMember)
+{
+    SKIP_IF_NO_UNIX_RUN_TOOLS();
+    EXPECT_EQ("6 12\n7 hello o 5\n0 1 9 4\n3 0 5\nello\n", CompileAndRunUnix(R"(
+        #include <stdio.h>
+        #include <stdlib.h>
+        #include <string.h>
+        struct cs { int n; char d[]; };
+        struct is { int n; long tag; int v[]; };
+        struct cs gs = { 3 };
+        static struct is gz;
+        int main(void) {
+            struct cs *p = malloc(sizeof(struct cs) + 10);
+            p->n = 7;
+            strcpy(p->d, "hello");
+            struct is *q = malloc(sizeof(struct is) + 4 * sizeof(int));
+            q->n = 4;
+            for (int i = 0; i < q->n; i++)
+                q->v[i] = i * i;
+            printf("%d %d\n", (int)sizeof(struct cs), (int)sizeof(struct is));
+            printf("%d %s %c %d\n", p->n, p->d, p->d[4], (int)strlen(p->d));
+            printf("%d %d %d %d\n", q->v[0], q->v[1], q->v[3], q->n);
+            struct cs local = { 5 }, copy;
+            copy = local;
+            printf("%d %d %d\n", gs.n, gz.n, copy.n);
+            printf("%s\n", p->d + 1);
             return 0;
         }
     )"));

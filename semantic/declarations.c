@@ -362,8 +362,22 @@ static void typecheck_static_assert_decl(Declaration *d)
     check_static_assert(d->u.static_assrt.condition, d->u.static_assrt.message);
 }
 
+// True for a member declared `T x[]': a flexible array member, if the struct allows one.
+static bool is_flexible_member(const Field *f)
+{
+    const Type *t = unalias(f->u.member.type);
+    return !f->u.member.bitfield && t->kind == TYPE_ARRAY && !t->u.array.size;
+}
+
+// True for an array of unknown size, `T x[]', which an initializer may complete.
+static bool is_unsized_array(const Type *t)
+{
+    t = unalias(t);
+    return t->kind == TYPE_ARRAY && !t->u.array.size;
+}
+
 // Validate struct members for uniqueness and completeness.
-static void validate_struct_definition(const char *tag, const Field *members)
+static void validate_struct_definition(const char *tag, TypeKind kind, const Field *members)
 {
     if (semantic_debug) {
         printf("--- %s()\n", __func__);
@@ -381,9 +395,28 @@ static void validate_struct_definition(const char *tag, const Field *members)
             fatal_error("member '%s' has function type '%s'",
                         m->u.member.name ? m->u.member.name : "", type_to_c(m->u.member.type));
         }
-        if (!is_complete(m->u.member.type)) {
-            fatal_error("member '%s' has incomplete type '%s'",
-                        m->u.member.name ? m->u.member.name : "", type_to_c(m->u.member.type));
+        const char *name = m->u.member.name ? m->u.member.name : "";
+        if (is_flexible_member(m)) {
+            // C11 §6.7.2.1p18: the last member of a struct with another named member.
+            if (kind != TYPE_STRUCT)
+                fatal_error("flexible array member '%s' in a union", name);
+            for (const Field *n = m->next; n; n = n->next)
+                if (n->kind != FIELD_STATIC_ASSERT)
+                    fatal_error("flexible array member '%s' not at end of struct", name);
+            bool named = false;
+            for (const Field *o = members; o != m; o = o->next)
+                if (o->kind != FIELD_STATIC_ASSERT && o->u.member.name)
+                    named = true;
+            if (!named)
+                fatal_error("flexible array member '%s' in a struct with no named members",
+                            name);
+        } else if (!is_complete(m->u.member.type)) {
+            fatal_error("member '%s' has incomplete type '%s'", name,
+                        type_to_c(m->u.member.type));
+        } else if (has_flexible_member(m->u.member.type)) {
+            // C11 §6.7.2.1p3.
+            fatal_error("member '%s' has type '%s', which has a flexible array member", name,
+                        type_to_c(m->u.member.type));
         }
         if (m->u.member.name && map_get(&names, m->u.member.name, NULL)) {
             fatal_error("duplicate member '%s'", m->u.member.name);
@@ -615,7 +648,7 @@ static void register_struct_type(const Type *t)
         if (existing->kind != kind)
             fatal_error("'%s' was declared as a different kind of tag", t->u.struct_t.name);
     }
-    validate_struct_definition(t->u.struct_t.name, t->u.struct_t.fields);
+    validate_struct_definition(t->u.struct_t.name, kind, t->u.struct_t.fields);
     FieldDef *members = NULL;
     FieldDef **tail   = &members;
     // The layout advances in bits, for the bit-fields; every other member starts on a
@@ -682,7 +715,9 @@ static void register_struct_type(const Type *t)
             current_alignment > member_alignment ? current_alignment : member_alignment;
         // A struct grows past each member in turn; a union's size is the size of
         // its largest member (every member is at offset 0), so take the maximum.
-        int member_end = (offset + (int)get_size(f->u.member.type)) * 8;
+        // A flexible array member adds nothing to the size (C11 §6.7.2.1p18).
+        int member_size = is_flexible_member(f) ? 0 : (int)get_size(f->u.member.type);
+        int member_end  = (offset + member_size) * 8;
         if (kind == TYPE_STRUCT || member_end > current_bits)
             current_bits = member_end;
     }
@@ -699,7 +734,11 @@ static void register_struct_type(const Type *t)
     }
     structtab_add_struct(t->u.struct_t.name, kind, true, current_alignment, size, members,
                          scope_level);
-    structtab_find(t->u.struct_t.name)->unnamed = unnamed;
+    StructDef *def = structtab_find(t->u.struct_t.name);
+    def->unnamed   = unnamed;
+    for (const Field *f = t->u.struct_t.fields; f; f = f->next)
+        if (f->kind != FIELD_STATIC_ASSERT && is_flexible_member(f))
+            def->flexible = true;
 }
 
 // Register any inline struct/union definitions embedded in a type tree.
@@ -847,7 +886,7 @@ static void typecheck_local_var_decl(const Declaration *d)
             note_alignment(decl->name, declared_alignment(d->u.var.specifiers, var_type));
             continue;
         }
-        if (!is_complete(var_type)) {
+        if (!is_complete(var_type) && !(is_unsized_array(var_type) && decl->init)) {
             fatal_error("variable '%s' has incomplete type '%s'", decl->name, type_to_c(var_type));
         }
         if (is_static(d->u.var.specifiers)) {
@@ -1289,7 +1328,8 @@ static void typecheck_file_scope_var_decl(Declaration *d)
         if (decl->init) {
             // An incomplete type (e.g. a forward-declared struct) can't be initialized;
             // reject before building the initializer so the diagnostic is meaningful.
-            if (!is_complete(var_type)) {
+            // An array of unknown size is the exception: the initializer sizes it.
+            if (!is_complete(var_type) && !is_unsized_array(var_type)) {
                 fatal_error("variable '%s' has incomplete type '%s'", decl->name,
                             type_to_c(var_type));
             }
@@ -1301,7 +1341,8 @@ static void typecheck_file_scope_var_decl(Declaration *d)
             init_kind = INIT_INITIALIZED;
             init_list = build_static_init(var_type, &decl->init);
         }
-        if (!is_complete(var_type) && init_kind != INIT_NONE) {
+        // A tentative `int a[];' is left as it was; an initializer has sized any other.
+        if (!is_complete(var_type) && init_kind != INIT_NONE && !is_unsized_array(var_type)) {
             fatal_error("variable '%s' has incomplete type '%s'", decl->name, type_to_c(var_type));
         }
         Symbol *existing = symtab_get_opt(decl->name);

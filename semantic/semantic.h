@@ -84,6 +84,7 @@ size_t get_alignment(const Type *t);
 // The alignment a declaration's _Alignas asks, once type-checked: 0 for none.
 int alignas_bytes(const DeclSpec *spec);
 bool is_complete(const Type *t);
+bool has_flexible_member(const Type *t); // a struct whose last member is `T x[]'
 bool is_scalar(const Type *t);
 bool is_arithmetic(const Type *t);
 bool is_integer(const Type *t);

@@ -123,6 +123,11 @@ void validate_type(const Type *t)
         if (unalias(t->u.array.element)->kind == TYPE_FUNCTION) {
             fatal_error("array of functions '%s' is not allowed", type_to_c(t));
         }
+        if (has_flexible_member(t->u.array.element)) {
+            // C11 §6.7.2.1p3.
+            fatal_error("array element type '%s' has a flexible array member",
+                        type_to_c(t->u.array.element));
+        }
         bool validating_param = param_array;
         param_array           = false; // inner dimensions are checked as usual
         // resolve_typedef_names() folded every constant dimension to a literal.  A

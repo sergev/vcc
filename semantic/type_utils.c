@@ -510,9 +510,22 @@ bool is_complete(const Type *t)
         const StructDef *d = structtab_find_opt(t->u.struct_t.name);
         return d != NULL && d->complete;
     }
+    case TYPE_ARRAY:
+        // An array of unknown size is incomplete (C11 §6.2.5p22): `extern int a[]', a
+        // flexible array member.
+        return t->u.array.size != NULL;
     default:
         return true;
     }
+}
+
+bool has_flexible_member(const Type *t)
+{
+    t = unalias(t);
+    if (t->kind != TYPE_STRUCT)
+        return false;
+    const StructDef *d = structtab_find_opt(t->u.struct_t.name);
+    return d != NULL && d->flexible;
 }
 
 bool is_complete_pointer(const Type *t)

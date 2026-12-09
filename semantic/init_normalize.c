@@ -173,6 +173,16 @@ static void designate(const Type *t, Initializer *node, InitItem *item, InitItem
     *slot = s;
 }
 
+// A flexible array member takes no initializer (C11 §6.7.2.1p18, Example 2).
+static void check_not_flexible(const Type *t, const FieldDef *field)
+{
+    if (t->kind != TYPE_STRUCT || !field)
+        return;
+    const Type *ft = unalias(field->type);
+    if (ft->kind == TYPE_ARRAY && !ft->u.array.size)
+        fatal_error("initialization of flexible array member '%s' is not allowed", field->name);
+}
+
 // Fill the canonical node of aggregate t from the items at *cur.  When braced, the items
 // are t's own brace list and a leftover is an excess element; otherwise (brace elision,
 // or the rest of a designator chain) filling stops once t is full, or at a designator,
@@ -195,6 +205,7 @@ static void fill(const Type *t, Initializer *node, InitItem **cur, bool braced, 
                 return;
             designated = false;
             designate(t, node, *cur, &slot, &field);
+            check_not_flexible(t, field);
             if ((*cur)->designators) {
                 // The chain goes on into the designated subobject, where initialization
                 // then continues in order (§6.7.9p17).
@@ -227,6 +238,7 @@ static void fill(const Type *t, Initializer *node, InitItem **cur, bool braced, 
             (*slot)->designators = NULL;
             set_slot(&(*slot)->init, NULL);
         }
+        check_not_flexible(t, field);
         const Type *sub = t->kind == TYPE_ARRAY ? t->u.array.element : field->type;
         place(sub, &(*slot)->init, cur, mode);
         slot = &(*slot)->next;

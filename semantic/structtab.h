@@ -39,6 +39,9 @@ typedef struct StructDef {
     // which are not members:
     // NULL-named, by `index`; a `:0` has width 0 and the offset of the byte it moved to.
     FieldDef *unnamed;
+    // A struct whose last member is `T x[]' (C11 §6.7.2.1p18): it may not be a member of
+    // another struct or an element of an array.
+    bool flexible;
 } StructDef;
 
 // Initialize the type table (create an empty table)

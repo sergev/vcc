@@ -1243,7 +1243,9 @@ static Expr *typecheck_expr_at(Expr *e)
     case EXPR_COMPOUND: {
         e->u.compound_literal.type = check_type_name(e->u.compound_literal.type);
         Type *lit_type             = e->u.compound_literal.type;
-        if (!is_complete(lit_type)) {
+        // `(int[]){ ... }': an array of unknown size is completed by its initializer.
+        const Type *ult = unalias(lit_type);
+        if (!is_complete(lit_type) && !(ult->kind == TYPE_ARRAY && !ult->u.array.size)) {
             fatal_error("compound literal has incomplete type '%s'", type_to_c(lit_type));
         }
         TypeKind kind = unalias(lit_type)->kind;
