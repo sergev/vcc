@@ -1301,7 +1301,6 @@ bool gen_compare_branch(Gen *g, const Tac_Instruction *in, const Tac_Instruction
     int v = flow_var(g->flow, dst->u.var_name);
     if (v < 0 || g->uses[v] != 1 || flow_has(g->flow->in_memory, v))
         return false;
-    Tac_BinaryOperator op = in->u.binary.op;
     const Tac_Val *s1 = in->u.binary.src1, *s2 = in->u.binary.src2;
     const Tac_Type *t = operand_type(g, s1, s2);
     AVR_Op br;
@@ -1310,6 +1309,7 @@ bool gen_compare_branch(Gen *g, const Tac_Instruction *in, const Tac_Instruction
         if (br == AVR_NUM_OPS)
             return false; // nothing emitted
     } else {
+        Tac_BinaryOperator op = in->u.binary.op;
         Cond cond;
         if (!compare_cond(op, unsigned_compare(op) || t->kind == TAC_TYPE_POINTER, &cond))
             return false;
