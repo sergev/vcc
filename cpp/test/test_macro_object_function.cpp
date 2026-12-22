@@ -117,6 +117,27 @@ TEST_F(Macro, NameWithoutParensNotInvoked)
     EXPECT_TOKENS("#define F(x) x\nF\n", "F");
 }
 
+// A directive after the bare name is obeyed, and ends the search for the '('.
+TEST_F(Macro, NameWithoutParensBeforeDirective)
+{
+    EXPECT_TOKENS(R"(
+#define F(x) [x]
+#if 1
+F
+#endif
+(1) F
+
+  # define Z 5
+(Z)
+#define ALIAS F
+ALIAS
+#undef F
+(3)
+end
+)",
+                  "F (1) F (5) F (3) end");
+}
+
 TEST_F(Macro, Undef)
 {
     EXPECT_TOKENS("#define X 1\n#undef X\nX\n", "X");

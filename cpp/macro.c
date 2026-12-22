@@ -773,6 +773,23 @@ static char *unread_token(void)
 }
 
 //
+// The token just scanned is a newline, and *p is past it.  Does the next line begin
+// with a '#'?  *p moves if the buffer had to be refilled to tell.
+//
+static int directive_follows(char **p)
+{
+    long n = 0; // blanks at the start of the line
+
+    for (;;) {
+        while (cpp.char_class[(unsigned char)(*p)[n]] == BLANK)
+            ++n;
+        if (!AT_BUF_END(*p + n))
+            return (*p)[n] == '#';
+        *p = refill_buffer(*p + n) - n;
+    }
+}
+
+//
 // Expand a macro call.  sp is the macro; p points just past its name.  For a
 // function-like macro we first scan the "(actual, actual, ...)" argument list.
 // Then we push the stored body onto the front of the input (in reverse), and
@@ -872,8 +889,8 @@ char *expand_macro(char *p, struct symtab *sp)
         ++cpp.false_level; // no expansion during search for actuals
         cpp.paren_level = -1;
         do
-            p = skip_blanks(p);
-        while (*cpp.tok_ptr == '\n' && !in_directive); // skip \n too
+            p = skip_blanks(p); // skip \n too, but not a directive
+        while (*cpp.tok_ptr == '\n' && !in_directive && !directive_follows(&p));
         if (*cpp.tok_ptr != '(') {
             // Function-like macro name not followed by '(': not an invocation.
             // Restore scan state and emit the name verbatim.  The name bytes
@@ -897,10 +914,11 @@ char *expand_macro(char *p, struct symtab *sp)
             fputs(sp->name, cpp.out_file);
             putc(' ', cpp.out_file); // separator so the next token can't fuse
             if (*cpp.tok_ptr == '\0')
-                ++cpp.tok_ptr;         // step over refill_buffer's EOF sentinel
-            cpp.out_ptr = cpp.tok_ptr; // drop the (stale) name region
+                ++cpp.tok_ptr;            // step over refill_buffer's EOF sentinel
+            p           = unread_token(); // resume at the peeked token
+            cpp.out_ptr = p;              // drop the (stale) name region
             free(scratch);
-            return (cpp.tok_ptr); // resume at the peeked token
+            return (p);
         }
         {
             cpp.call_line = cpp.line_no[cpp.inc_level];
