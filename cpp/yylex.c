@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "defs.h"
+#include "intern.h"
 
 static intmax_t str_to_int(char *st, int b, int *is_unsigned);
 
@@ -32,6 +32,8 @@ int lex_if_token()
         cpp.scan_ptr = skip_blanks(cpp.scan_ptr);
         if (*cpp.tok_ptr == '\n')
             return (stop); // end of #if
+        if ((unsigned char)*cpp.tok_ptr == NOEXPAND_MARK)
+            ++cpp.tok_ptr; // the operand of "defined" may be a painted name
         savc          = *cpp.scan_ptr;
         *cpp.scan_ptr = '\0';
         for (p2 = op2 + 8; --p2 >= op2;) // check 2-char ops

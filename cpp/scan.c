@@ -10,9 +10,6 @@
 
 #include "intern.h"
 
-#define BEG 0 // scanner start state
-#define LF  1 // scanner just returned at a newline (used to resume mid-line)
-
 //
 // Scan the next token starting at p and return the pointer just past it; the
 // token itself is left as the bytes from cpp.tok_ptr up to the returned pointer.
@@ -32,7 +29,7 @@
 // A "#" seen at the very start of a line is returned to the caller
 // (process_directives) so directives can be handled.  While evaluating a #if
 // expression (IN_SLOW_SCAN) the scanner returns every token individually and
-// remembers, via the static "state", that it stopped on a newline.
+// remembers, in cpp.at_newline, that it stopped on a newline.
 //
 char *scan_token(char *p)
 {
@@ -40,9 +37,8 @@ char *scan_token(char *p)
     char quoc;                  // the opening quote of the string/char literal being scanned
     const char *com_seg = NULL; // block comment: where its current line starts in the buffer
     long com_width      = 0;    // block comment: its width on the current line before com_seg
-    static int state    = BEG;  // remembers a pending newline between calls (slow scan)
 
-    if (state != BEG)
+    if (cpp.at_newline)
         goto prevlf;
     for (;;) {
     again:
@@ -294,17 +290,17 @@ char *scan_token(char *p)
             }
         } break;
         // Newline: count the line.  In a #if expression, stop here (remembering
-        // via state=LF that a newline is pending).  Otherwise look at the start
+        // in cpp.at_newline that a newline is pending).  Otherwise look at the start
         // of the next line: if it begins with '#', return it to the caller so a
         // directive can be processed; if not, keep scanning.
         case '\n': {
             ++cpp.line_no[cpp.inc_level];
             if (IN_SLOW_SCAN()) {
-                state = LF;
+                cpp.at_newline = 1;
                 return (p);
             }
         prevlf:
-            state = BEG;
+            cpp.at_newline = 0;
             for (;;) {
                 // §6.10: horizontal white space may precede the '#' that
                 // introduces a directive.  Skip it (BLANK excludes '\n', so we

@@ -1,7 +1,7 @@
 //
 // C preprocessor: private declarations shared across the split source files
-// (cpp.c, buffer.c, scan.c, direct.c, macro.c, diag.c).  parser.c and yylex.c
-// only need defs.h.
+// (cpp.c, buffer.c, scan.c, direct.c, macro.c, diag.c, yylex.c).  parser.c only
+// needs defs.h.
 //
 #include "defs.h"
 

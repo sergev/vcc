@@ -717,6 +717,7 @@ static char *pragma_operator(char *p)
     static char text[BUFSIZ]; // destringized pragma text
     char *w       = text;
     const char *s = 0, *e = 0;
+    char *scan_tab = cpp.scan_tab; // the caller's scan mode, to go back to
 
     SET_SLOW_SCAN();
     ++cpp.false_level; // suppress expansion and keep flush_output inert
@@ -751,10 +752,24 @@ static char *pragma_operator(char *p)
 done:
     *w = '\0';
     --cpp.false_level;
-    SET_FAST_SCAN();
+    cpp.scan_tab = scan_tab;
     cpp.out_ptr = cpp.tok_ptr = p;                 // drop the consumed _Pragma(...) region first
     fprintf(cpp.out_file, "\n#pragma %s\n", text); // then emit the directive line
     return (p);
+}
+
+//
+// A call in a directive ends with its line.  Give the token just scanned back to the
+// input, for the directive to see it: return a scan point in front of it.  A newline
+// is no longer counted.
+//
+static char *unread_token(void)
+{
+    if (*cpp.tok_ptr == '\n' && cpp.at_newline) {
+        cpp.at_newline = 0;
+        --cpp.line_no[cpp.inc_level];
+    }
+    return cpp.tok_ptr;
 }
 
 //
@@ -780,8 +795,10 @@ char *expand_macro(char *p, struct symtab *sp)
     // seven times BUFSIZ, against a 4,096-word stack that nothing checks.  Sliced
     // rather than malloc'ed three times because their lifetimes are identical.
     char *scratch;
-    char *acttxt; // space for the raw actuals
-    char *exptxt; // space for the expanded actuals
+    char *acttxt;                      // space for the raw actuals
+    char *exptxt;                      // space for the expanded actuals
+    char *scan_tab   = cpp.scan_tab;   // the caller's scan mode, to go back to
+    int in_directive = IN_SLOW_SCAN(); // in a #if: the call may not leave the line
 
     if (0 == (vp = sp->value))
         return (p);
@@ -856,7 +873,7 @@ char *expand_macro(char *p, struct symtab *sp)
         cpp.paren_level = -1;
         do
             p = skip_blanks(p);
-        while (*cpp.tok_ptr == '\n'); // skip \n too
+        while (*cpp.tok_ptr == '\n' && !in_directive); // skip \n too
         if (*cpp.tok_ptr != '(') {
             // Function-like macro name not followed by '(': not an invocation.
             // Restore scan state and emit the name verbatim.  The name bytes
@@ -865,7 +882,18 @@ char *expand_macro(char *p, struct symtab *sp)
             // would re-expand); write it straight to the output instead.
             cpp.paren_level = 0;
             --cpp.false_level;
-            SET_FAST_SCAN();
+            cpp.scan_tab = scan_tab;
+            if (in_directive) {
+                // The directive needs the name as a token: put it back, marked.
+                const char *s = sp->name + strlen(sp->name);
+                p             = push_char(unread_token(), ' ');
+                while (s > sp->name)
+                    p = push_char(p, *--s);
+                p           = push_char(p, (char)NOEXPAND_MARK);
+                cpp.out_ptr = cpp.tok_ptr = p;
+                free(scratch);
+                return (p);
+            }
             fputs(sp->name, cpp.out_file);
             putc(' ', cpp.out_file); // separator so the next token can't fuse
             if (*cpp.tok_ptr == '\0')
@@ -885,6 +913,16 @@ char *expand_macro(char *p, struct symtab *sp)
                 for (;;) {
                     cpp.out_ptr = cpp.tok_ptr = p;
                     p                         = scan_token(p);
+                    if (in_directive && *cpp.tok_ptr == '\n') {
+                        pperror("unterminated call of macro '%s'", sp->name);
+                        cpp.paren_level = 0;
+                        --cpp.false_level;
+                        cpp.scan_tab = scan_tab;
+                        p            = push_char(unread_token(), '0'); // stands for the call
+                        cpp.out_ptr = cpp.tok_ptr = p;
+                        free(scratch);
+                        return (p);
+                    }
                     if (*cpp.tok_ptr == '(')
                         ++cpp.paren_level;
                     if (*cpp.tok_ptr == ')' && --cpp.paren_level == 0) {
@@ -923,7 +961,7 @@ char *expand_macro(char *p, struct symtab *sp)
         while (--params >= 0)
             *pa++ = &""[1]; // null string for missing actuals
         --cpp.false_level;
-        SET_FAST_SCAN();
+        cpp.scan_tab = scan_tab;
         // Pre-expand each raw actual into expanded[] so a normal parameter
         // substitutes the macro-expanded argument (a '#'/'##' operand keeps the
         // raw actual[]).  expanded[n] points just past its text, which is

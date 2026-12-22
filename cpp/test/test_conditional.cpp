@@ -120,3 +120,61 @@ TEST_F(Conditional, PaintedNameIsZero)
     EXPECT_TOKENS("#define A B\n#define B A + 1\n#if A == 1 && B == 1\nyes\n#endif\n", "yes");
     EXPECT_TOKENS("#define A A\n#if defined A && defined(A) && !A\nyes\n#endif\n", "yes");
 }
+
+// §6.10.1p4: function-like macros are expanded in the controlling expression.
+TEST_F(Conditional, FunctionLikeMacro)
+{
+    EXPECT_TOKENS(R"(
+#define ID(x) x
+#define ADD(a, b) ((a) + (b))
+#define ZERO() 0
+#if ID(1) == 1
+one
+#endif
+#if ADD(ID(1), ADD(2, 3)) == 6 && ID(ID(2)) == 2 && !ZERO()
+two
+#endif
+#if 0
+#elif ADD (1, 1) == 2
+three
+#endif
+end
+)",
+                  "one two three end");
+}
+
+TEST_F(Conditional, FunctionLikeMacroPaintedArgument)
+{
+    EXPECT_TOKENS("#define ID(x) x\n#define A A + 1\n#if ID(A) == 1\nyes\n#endif\n", "yes");
+    // "defined" from an expansion is undefined behavior; as in GCC, it is the operator.
+    EXPECT_TOKENS("#define ID(x) x\n#define A defined A\n#if ID(A)\nyes\n#endif\n", "yes");
+}
+
+// A function-like name without a '(' is no call, so 0; the '(' of the next line is not its.
+TEST_F(Conditional, FunctionLikeNameWithoutParens)
+{
+    EXPECT_TOKENS(R"(
+#define ID(x) x
+#define ALIAS ID
+#if ID == 0 && ALIAS(3) == 3 && !ALIAS
+yes
+#endif
+#if !ID
+(kept)
+#endif
+#if ID
+no
+#endif
+ID(end)
+)",
+                  "yes (kept) end");
+}
+
+// A call has to end on the directive's line.
+TEST_F(Conditional, FunctionLikeMacroUnterminated)
+{
+    EXPECT_PP_DIAGNOSES("#define ID(x) x\n#if ID(\n1)\n#endif\n");
+    EXPECT_PP_DIAGNOSES("#define ID(x) x\n#if ID(1\n#endif\n");
+    Result r = Preprocess("#define ID(x) x\n#if ID(1\nno\n#endif\nend\n");
+    EXPECT_EQ(Normalize(r.out), "end");
+}

@@ -153,6 +153,7 @@ struct cppstate {
     // scan buffer and cursors (the buffer itself is `arena', above)
     char *buf_start, *buf_mid, *buf_end; // low end / midpoint / high end of the live buffer
     char *out_ptr, *tok_ptr, *scan_ptr;  // output / current-token / scan-ahead cursors
+    int at_newline;                      // the last slow scan stopped after a newline
     char hash_seed;                      // seed for lookup()'s hash (nonzero while in a directive)
 
     // character-class / scan tables (built at startup)
