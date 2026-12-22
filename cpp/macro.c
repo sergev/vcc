@@ -819,8 +819,7 @@ static int end_call(int start_line, int owed)
 // typed it.  The built-ins __LINE__ and __FILE__ synthesize their body here.
 //
 // A recursion guard (recur_depth / recur_bound) stops a macro that expands to
-// itself from looping forever, unless -R (opt_recurse) was given.  Returns the
-// new scan pointer.
+// itself from looping forever.  Returns the new scan pointer.
 //
 char *expand_macro(char *p, struct symtab *sp)
 {
@@ -858,7 +857,7 @@ char *expand_macro(char *p, struct symtab *sp)
     if ((vp[-1] & 0xFF) != 0 && at_argument_end(p))
         return (p); // a function-like name ending an argument: rescanned after substitution
     if ((p - cpp.recur_bound) <= cpp.recur_bound_adj) {
-        if (++cpp.recur_depth > SYMSIZ && !cpp.opt_recurse) {
+        if (++cpp.recur_depth > SYMSIZ) {
             pperror("macro '%s' expands into itself", sp->name);
             return (p);
         }

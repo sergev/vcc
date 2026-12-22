@@ -212,3 +212,9 @@ NONE(ONE(1,2)) STR(ONE(1,2)) SECOND(ONE(1,2), ONE(3))
                   "none \"ONE(1,2)\" 3");
     EXPECT_PP_DIAGNOSES("#define ONE(x) x\nONE(ONE(1,2))\n");
 }
+
+// There is no option to let a macro expand in its own expansion.
+TEST_F(Macro, NoRecursionOption)
+{
+    EXPECT_NE(Preprocess("x\n", { "-R" }).exit_code, 0);
+}

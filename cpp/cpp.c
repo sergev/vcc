@@ -151,7 +151,6 @@ void usage()
     printf("    -nostdinc           Do not search the target's standard include directory\n");
     printf("    -D macro[=value]    Fake a definition at the beginning\n");
     printf("    -U macro            Undefine a macro at the beginning\n");
-    printf("    -R                  Allow macro recursion\n");
     printf("    -P                  Inhibit generation of line markers\n");
     printf("    -C                  Do not discard comments\n");
     printf("    -w                  Suppress warnings\n");
@@ -246,9 +245,6 @@ static void parse_args(int argc, char *argv[])
             case 'P':
                 cpp.opt_no_lines++;
             case 'E':
-                continue;
-            case 'R':
-                ++cpp.opt_recurse;
                 continue;
             case 'C':
                 cpp.opt_keep_comments++;

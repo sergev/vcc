@@ -28,7 +28,6 @@ standard stream). **The exit status is the number of errors reported** (0 on suc
 | `-nostdinc` | Do not search the target's standard include directory. |
 | `-Dname[=value]` | Predefine a macro; bare `-Dname` defines it as `1`. Up to 20. |
 | `-Uname` | Undefine a macro at startup. Up to 20. |
-| `-R` | Allow macro recursion (disables the "blue paint" recursion stop). |
 | `-P` | Suppress the `# line "file"` line markers. |
 | `-C` | Keep comments in the output. |
 | `-w` | Suppress warnings. |
@@ -97,9 +96,11 @@ The arithmetic is in `intmax_t`, or `uintmax_t` when an operand is unsigned (C11
 - Variadic macros with `__VA_ARGS__`, GNU named varargs (`#define M(args...)`), and GNU
   comma elision (`, ## __VA_ARGS__`).
 - The `#` and `##` operators, with their C11 constraints.
-- Rescanning with recursion prevention (the "blue paint" rule of §6.10.3.4); `-R`
-  overrides it. A name left unexpanded in its own expansion never expands later, also
-  when passed on in a macro argument; `##` makes a new token, which may.
+- Rescanning with recursion prevention (the "blue paint" rule of §6.10.3.4). A name
+  left unexpanded in its own expansion never expands later, also when passed on in a
+  macro argument; `##` makes a new token, which may.
+- Directives inside a call's arguments are obeyed, as in GCC, except `#include`, which is
+  an error there.
 - A wrong argument count is an error. An identical redefinition is accepted silently, an
   incompatible one warned.
 
