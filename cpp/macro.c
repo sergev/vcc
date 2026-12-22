@@ -630,7 +630,7 @@ char *expand_text(const char *a0, const char *a1, char *out, int cap)
     int s_false = cpp.false_level, s_paren = cpp.paren_level;
     int s_rd = cpp.recur_depth, s_rba = cpp.recur_bound_adj;
     int s_ptop = cpp.push_top, s_ftop = cpp.free_top;
-    int s_line = cpp.line_no[cpp.inc_level];
+    int s_line = cpp.line_no[cpp.inc_level], s_nl = cpp.pending_nl;
     // The paint array is intentionally NOT cleared: a macro active in the outer
     // expansion stays painted during this argument prescan (§6.10.3.1).  Only the
     // top is saved/restored, so any region left open when the isolated scan stops
@@ -686,6 +686,7 @@ char *expand_text(const char *a0, const char *a1, char *out, int cap)
     cpp.push_top               = s_ptop;
     cpp.free_top               = s_ftop;
     cpp.line_no[cpp.inc_level] = s_line;
+    cpp.pending_nl             = s_nl; // owed to the real output, not to the captured one
     cpp.paint_top              = s_ptaint;
 
     // Copy the captured expansion (minus any trailing newline) into out.
@@ -790,6 +791,26 @@ static int directive_follows(char **p)
 }
 
 //
+// A macro call, or a bare function-like name and the look-ahead past it, has been read
+// from the line start_line on.  Return the number of lines it spans, for the caller to
+// make up for in the output; or write the line marker that came due, and return 0.
+// owed is pending_nl from before the call, which a splice inside it has changed.
+//
+static int end_call(int start_line, int owed)
+{
+    int lines = cpp.line_no[cpp.inc_level] - start_line;
+
+    cpp.in_call    = 0;
+    cpp.pending_nl = owed;
+    if (!cpp.marker_due)
+        return lines > 0 ? lines : 0;
+    cpp.marker_due = 0;
+    putc('\n', cpp.out_file);
+    emit_line_marker();
+    return 0;
+}
+
+//
 // Expand a macro call.  sp is the macro; p points just past its name.  For a
 // function-like macro we first scan the "(actual, actual, ...)" argument list.
 // Then we push the stored body onto the front of the input (in reverse), and
@@ -816,6 +837,9 @@ char *expand_macro(char *p, struct symtab *sp)
     char *exptxt;                      // space for the expanded actuals
     char *scan_tab   = cpp.scan_tab;   // the caller's scan mode, to go back to
     int in_directive = IN_SLOW_SCAN(); // in a #if: the call may not leave the line
+    int spans_lines  = !in_directive && cpp.arg_depth == 0; // it may take many lines
+    int start_line   = cpp.line_no[cpp.inc_level];
+    int owed         = cpp.pending_nl;
 
     if (0 == (vp = sp->value))
         return (p);
@@ -886,6 +910,8 @@ char *expand_macro(char *p, struct symtab *sp)
         nformals = params;
         takes    = (*vp & 0xFF) == 0xFF ? 0 : nformals - variadic;
         SET_SLOW_SCAN();
+        if (spans_lines)
+            cpp.in_call = 1;
         ++cpp.false_level; // no expansion during search for actuals
         cpp.paren_level = -1;
         do
@@ -912,11 +938,20 @@ char *expand_macro(char *p, struct symtab *sp)
                 return (p);
             }
             fputs(sp->name, cpp.out_file);
-            putc(' ', cpp.out_file); // separator so the next token can't fuse
             if (*cpp.tok_ptr == '\0')
-                ++cpp.tok_ptr;            // step over refill_buffer's EOF sentinel
-            p           = unread_token(); // resume at the peeked token
-            cpp.out_ptr = p;              // drop the (stale) name region
+                ++cpp.tok_ptr;  // step over refill_buffer's EOF sentinel
+            p = unread_token(); // resume at the peeked token
+            {
+                int lines = spans_lines ? end_call(start_line, owed) : 0;
+                if (lines == 0)
+                    putc(' ', cpp.out_file); // separator so the next token can't fuse
+                else {
+                    while (--lines >= 0)
+                        putc('\n', cpp.out_file);
+                    put_newlines();
+                }
+            }
+            cpp.out_ptr = p; // drop the (stale) name region
             free(scratch);
             return (p);
         }
@@ -956,6 +991,8 @@ char *expand_macro(char *p, struct symtab *sp)
                     if (cpp.char_class[(unsigned char)*cpp.tok_ptr] == IDENT &&
                         token_is_painted(cpp.tok_ptr, p))
                         *ca++ = (char)NOEXPAND_MARK;
+                    if (*cpp.tok_ptr == '\n')
+                        *cpp.tok_ptr = ' '; // white space (§6.10.3p10); its line is counted
                     while (cpp.tok_ptr < p)
                         *ca++ = *cpp.tok_ptr++;
                     if (ca > &acttxt[BUFSIZ])
@@ -980,6 +1017,10 @@ char *expand_macro(char *p, struct symtab *sp)
             *pa++ = &""[1]; // null string for missing actuals
         --cpp.false_level;
         cpp.scan_tab = scan_tab;
+        if (spans_lines) {
+            int lines = end_call(start_line, owed);
+            cpp.pending_nl += lines; // written after the rest of the line
+        }
         // Pre-expand each raw actual into expanded[] so a normal parameter
         // substitutes the macro-expanded argument (a '#'/'##' operand keeps the
         // raw actual[]).  expanded[n] points just past its text, which is

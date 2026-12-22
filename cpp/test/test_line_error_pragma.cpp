@@ -1,4 +1,6 @@
 // C11 §6.10.4 (#line), §6.10.5 (#error), §6.10.6 (#pragma), §6.10.7 (null).
+#include <sstream>
+
 #include "test_support.h"
 
 using LineControl    = PreprocessorTest;
@@ -170,4 +172,70 @@ TEST_F(Diagnostic, ExitStatusIsOne)
     for (int i = 0; i < 256; i++)
         src += "#error e\n";
     EXPECT_EQ(Preprocess(src).exit_code, 1);
+}
+
+// The number of the output line, counting from the last line marker, that holds `text`.
+static int LineOf(const std::string &out, const std::string &text)
+{
+    std::istringstream is(out);
+    std::string line;
+    int num = 1;
+    while (std::getline(is, line)) {
+        if (line.compare(0, 2, "# ") == 0) {
+            num = std::stoi(line.substr(2));
+            continue;
+        }
+        if (line.find(text) != std::string::npos)
+            return num;
+        ++num;
+    }
+    return -1;
+}
+
+// The text after a macro call keeps its line, however many lines the call takes.
+TEST_F(LineControl, LinesAfterMultiLineCall)
+{
+    const Result r = Preprocess(R"(#define F(x) [x]
+F(1
++
+
+2) here __LINE__
+six __LINE__
+F
+(3 /* a
+comment */ \
+) F(F(4
+)) eleven
+twelve __LINE__
+)");
+    EXPECT_EQ(Normalize(r.out), Normalize("[1 + 2] here 5 six 6 [3] [ [4]] eleven twelve 12"));
+    EXPECT_EQ(LineOf(r.out, "six"), 6);
+    EXPECT_EQ(LineOf(r.out, "twelve"), 12);
+}
+
+TEST_F(LineControl, LinesAfterBareName)
+{
+    const Result r = Preprocess(R"(#define F(x) [x]
+F
+
+/* a
+comment */ five
+six __LINE__
+F
+#define Z
+nine F)");
+    EXPECT_EQ(Normalize(r.out), Normalize("F five six 6 F nine F"));
+    EXPECT_EQ(LineOf(r.out, "five"), 5);
+    EXPECT_EQ(LineOf(r.out, "six"), 6);
+    EXPECT_EQ(LineOf(r.out, "nine"), 9);
+}
+
+// A name at the end of a header is followed by the text after the #include.
+TEST_F(LineControl, LinesAfterBareNameInHeader)
+{
+    const Result r = Preprocess("#include \"h.h\"\n\nthree __LINE__\nfour\n", {},
+                                { { "h.h", "#define F(x) x\nF\n" } });
+    EXPECT_EQ(Normalize(r.out), Normalize("F three 3 four"));
+    EXPECT_EQ(LineOf(r.out, "three"), 3);
+    EXPECT_EQ(LineOf(r.out, "four"), 4);
 }

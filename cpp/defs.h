@@ -237,6 +237,12 @@ struct cppstate {
     // spliced one comes out on its own line number (see put_newlines).
     int pending_nl;
 
+    // set while a macro call outside a directive is being read, up to its ')': the lines
+    // it takes are counted at its end, and nothing goes to the output before that.  A
+    // line marker that comes up meanwhile is due after the call.
+    int in_call;
+    int marker_due;
+
     // per-#if-group state so #elif/#else take at most one branch.  if_top is the
     // current #if/#ifdef/#ifndef nesting depth; if_taken[if_top] is nonzero once a
     // branch in that group has been taken (or the whole group is nested inside a

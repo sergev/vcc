@@ -178,7 +178,7 @@ char *scan_token(char *p)
                             ++cpp.line_no[cpp.inc_level];
                             com_seg   = p;
                             com_width = 0;
-                            if (!cpp.opt_keep_comments) {
+                            if (!cpp.opt_keep_comments && !cpp.in_call) {
                                 putc('\n', cpp.out_file);
                                 put_newlines();
                             }

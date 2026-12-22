@@ -18,6 +18,10 @@
 //
 void emit_line_marker()
 {
+    if (cpp.in_call) {
+        cpp.marker_due = 1;
+        return;
+    }
     cpp.pending_nl = 0; // the marker resynchronizes the line number
     if (cpp.opt_no_lines == 0)
         fprintf(cpp.out_file, "# %d \"%s\"\n", cpp.line_no[cpp.inc_level],
