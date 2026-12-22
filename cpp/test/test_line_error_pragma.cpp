@@ -270,3 +270,10 @@ next __LINE__
     EXPECT_EQ(LineOf(r.out, "fifty"), 50);
     EXPECT_EQ(LineOf(r.out, "next"), 51);
 }
+
+TEST_F(LineControl, LinesAfterElif)
+{
+    const Result r = Preprocess("#if 0\none\ntwo\n#elif 1\nfive\n#endif\nseven\n");
+    EXPECT_EQ(LineOf(r.out, "five"), 5);
+    EXPECT_EQ(LineOf(r.out, "seven"), 7);
+}

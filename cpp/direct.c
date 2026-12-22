@@ -338,6 +338,13 @@ static char *do_directive(char *p)
             if (eval_if()) {
                 ++cpp.true_level;
                 cpp.if_taken[cpp.if_top] = 1;
+                // The lines skipped so far are not in the output.  The newline of this
+                // one, already read, is still to be written.
+                if (*cpp.tok_ptr == '\n')
+                    --cpp.line_no[cpp.inc_level];
+                emit_line_marker();
+                if (*cpp.tok_ptr == '\n')
+                    ++cpp.line_no[cpp.inc_level];
             } else
                 ++cpp.false_level;
             p = cpp.scan_ptr;
