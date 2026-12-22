@@ -121,7 +121,7 @@ char *scan_token(char *p)
                     cpp.tok_ptr = p - 2; // the '\'
                     flush_output();
                     cpp.out_ptr = cpp.tok_ptr = p;
-                    break;
+                    goto again; // a splice is no token of its own
                 }
                 if (AT_BUF_END(--p))
                     p = refill_buffer(p);

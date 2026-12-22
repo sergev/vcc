@@ -97,3 +97,24 @@ TEST_F(TranslationPhases, BlockCommentKeepsColumns)
     EXPECT_NE(r.out.find("\nint a;         int b;\n"), std::string::npos) << r.out;
     EXPECT_NE(r.out.find("\n          int c;\n"), std::string::npos) << r.out;
 }
+
+// Phase 2 in a macro call and in a #if: a splice is not a token of its own.
+TEST_F(TranslationPhases, SpliceBeforeParen)
+{
+    EXPECT_TOKENS(R"(
+#define F(x, y) [x|y]
+F \
+( \
+(1 \
+) \
+, 2 \
+) end
+#if ( \
+F \
+== 0 \
+)
+yes
+#endif
+)",
+                  "[ (1) |2] end yes");
+}
