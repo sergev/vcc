@@ -197,3 +197,18 @@ TEST_F(Macro, LongXMacroTable)
     src += "\n#define F(op) op,\nOPS(F)\n";
     EXPECT_TOKENS(src, want);
 }
+
+// An argument that only # or ## takes, or none, is not expanded: a bad call in it is no
+// error, as in GCC.
+TEST_F(Macro, UnusedArgumentNotExpanded)
+{
+    EXPECT_TOKENS(R"(
+#define ONE(x) x
+#define NONE(x) none
+#define STR(x) #x
+#define SECOND(x, y) y
+NONE(ONE(1,2)) STR(ONE(1,2)) SECOND(ONE(1,2), ONE(3))
+)",
+                  "none \"ONE(1,2)\" 3");
+    EXPECT_PP_DIAGNOSES("#define ONE(x) x\nONE(ONE(1,2))\n");
+}

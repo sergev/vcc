@@ -1037,10 +1037,25 @@ char *expand_macro(char *p, struct symtab *sp)
         // raw actual[]).  expanded[n] points just past its text, which is
         // preceded by a '\0', so the back-to-front push reads it like actual[].
         {
-            int nact = (int)(pa - actual), k;
-            char *ep = exptxt;
+            int nact         = (int)(pa - actual), k;
+            char *ep         = exptxt;
+            const char *body = vp;
+            // An argument the body takes only for '#' or '##', or not at all, is never
+            // expanded, and nothing in it is diagnosed.
+            for (k = 0; k < nact; k++)
+                expanded[k] = NULL;
+            for (;;) {
+                while (!ISWARN(*--body))
+                    ;
+                if (*body == '\0')
+                    break; // the beginning of the body
+                if ((unsigned char)*body-- == WARN_MARK)
+                    expanded[*body - 1] = exptxt; // used
+            }
             for (k = 0; k < nact; k++) {
                 const char *a1 = actual[k], *a0 = a1;
+                if (expanded[k] == NULL)
+                    continue;
                 while (a0[-1] != '\0') // start of this raw actual's text
                     --a0;
                 *ep++ = '\0';
