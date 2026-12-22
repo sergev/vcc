@@ -72,3 +72,16 @@ TEST_F(Varargs, CommaElisionNonEmpty)
     EXPECT_TOKENS("#define P(fmt, ...) printf(fmt, ## __VA_ARGS__)\nP(\"x\",1,2)\n",
                   "printf(\"x\",1,2)");
 }
+
+// §6.10.3.4p2: a name left unexpanded in its own expansion stays so in the trailing
+// arguments too.
+TEST_F(Varargs, PaintedNameStaysPainted)
+{
+    EXPECT_TOKENS(R"(
+#define A A+1
+#define V(...) __VA_ARGS__
+#define W(f, ...) f(0, ## __VA_ARGS__)
+V(A,A) W(V,A) V(W(V,A))
+)",
+                  "A+1,A+1 0,A+1 0,A+1");
+}

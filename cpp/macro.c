@@ -47,6 +47,43 @@ static int macro_is_painted(const struct symtab *sp)
 }
 
 //
+// Is the token in the buffer spanning [p1, p2) the name of a painted macro?  For the
+// arguments of a call, where names are collected without being looked up.
+//
+static int token_is_painted(const char *p1, char *p2)
+{
+    int i;
+    for (i = 0; i < cpp.paint_top; i++)
+        if (formal_matches(paint_stack[i]->name, p1, p2))
+            return 1;
+    return 0;
+}
+
+//
+// Push the byte c in front of the scan point p, making room if the buffer is full;
+// return the new scan point.
+//
+static char *push_char(char *p, char c)
+{
+    if (AT_BUF_START(p)) {
+        cpp.out_ptr = cpp.tok_ptr = p;
+        p                         = spill_buffer(p);
+    }
+    *--p = c;
+    return p;
+}
+
+//
+// The text about to be pushed in front of the scan point p ends with the byte c.  If
+// that is an identifier character and p is at a painted name, '##' fuses the two into
+// a new token, which may expand: step over the name's mark.
+//
+static char *drop_fused_mark(char *p, char c)
+{
+    return (unsigned char)*p == NOEXPAND_MARK && ISID(c) ? p + 1 : p;
+}
+
+//
 // In an argument's isolated prescan (expand_text), is p at the end of the argument --
 // nothing but blanks, newlines and paint marks before its "\n#" sentinel?  A
 // function-like macro name there is not an invocation: the argument is replaced as
@@ -428,7 +465,7 @@ struct symtab *lookup(char *namep, int enterf)
 // significant to their whole length, per C11 §5.2.4.1), then restore the byte.
 // If it turns out to be a defined macro (and we are not in a skipped branch) it
 // is expanded right away via expand_macro, and cpp.scan_ptr is set to where
-// scanning should resume.
+// scanning should resume.  In a #if a painted name is an ordinary token instead.
 //
 struct symtab *lookup_token(char *p1, char *p2, int enterf)
 {
@@ -440,7 +477,7 @@ struct symtab *lookup_token(char *p1, char *p2, int enterf)
         p1 = save_string(p1);
     np  = lookup(p1, enterf);
     *p2 = c2;
-    if (np->value != 0 && cpp.false_level == 0)
+    if (np->value != 0 && cpp.false_level == 0 && !(IN_SLOW_SCAN() && macro_is_painted(np)))
         cpp.scan_ptr = expand_macro(p2, np);
     else
         cpp.scan_ptr = 0;
@@ -451,7 +488,8 @@ struct symtab *lookup_token(char *p1, char *p2, int enterf)
 // Stringize the raw argument text [a0,a1) into out[] as a string literal, per
 // §6.10.3.2: drop leading/trailing white space, collapse each interior
 // white-space run to a single space, and within a string- or character-literal
-// spelling insert a '\' before every '"' and '\'.  Returns the byte count.
+// spelling insert a '\' before every '"' and '\'.  The marks of painted names are
+// not part of the spelling.  Returns the byte count.
 //
 static int stringize(const char *a0, const char *a1, char *out)
 {
@@ -465,6 +503,10 @@ static int stringize(const char *a0, const char *a1, char *out)
         ++s; // drop leading white space (never inside a literal here)
     while (s < a1) {
         char ch = *s;
+        if (!quote && (unsigned char)ch == NOEXPAND_MARK) {
+            ++s;
+            continue;
+        }
         if (!quote && (ch == ' ' || ch == '\t' || ch == '\n')) {
             pending = 1; // collapse the run; a lone space is emitted only if more follows
             ++s;
@@ -746,9 +788,15 @@ char *expand_macro(char *p, struct symtab *sp)
     // §6.10.3.4: the name recurs inside its own (still-open) expansion.  Leave it
     // un-expanded ("blue paint"); the bytes in [tok_ptr, p) are flushed as text
     // and scanning resumes just past the name, so a function-like name here is not
-    // treated as a call (its following '(...)' is emitted verbatim).
-    if (macro_is_painted(sp))
+    // treated as a call (its following '(...)' is emitted verbatim).  In an argument
+    // the name is marked, as it will be rescanned where the macro is not painted.
+    if (macro_is_painted(sp)) {
+        if (cpp.arg_depth > 0) {
+            flush_output();
+            putc(NOEXPAND_MARK, cpp.out_file);
+        }
         return (p);
+    }
     if ((vp[-1] & 0xFF) != 0 && at_argument_end(p))
         return (p); // a function-like name ending an argument: rescanned after substitution
     if ((p - cpp.recur_bound) <= cpp.recur_bound_adj) {
@@ -847,6 +895,11 @@ char *expand_macro(char *p, struct symtab *sp)
                         --params;
                         break;
                     }
+                    // A painted name must stay so once the call has left the
+                    // expansion that painted it.
+                    if (cpp.char_class[(unsigned char)*cpp.tok_ptr] == IDENT &&
+                        token_is_painted(cpp.tok_ptr, p))
+                        *ca++ = (char)NOEXPAND_MARK;
                     while (cpp.tok_ptr < p)
                         *ca++ = *cpp.tok_ptr++;
                     if (ca > &acttxt[BUFSIZ])
@@ -896,30 +949,17 @@ char *expand_macro(char *p, struct symtab *sp)
     // the macro when the scanner reaches it.  The per-macro-appears-once invariant
     // bounds paint_top by SYMSIZ, so the stack cannot overflow.
     paint_stack[cpp.paint_top++] = sp;
-    if (AT_BUF_START(p)) {
-        cpp.out_ptr = cpp.tok_ptr = p;
-        p                         = spill_buffer(p);
-    }
-    *--p = (char)PAINT_END_MARK;
+    p                            = push_char(p, (char)PAINT_END_MARK);
     // Push the body onto the front of the input, back to front, so it will be
     // rescanned.  A WARN_MARK means "insert actual argument N here" instead.
     for (;;) { // push definition onto front of input stack
-        while (!ISWARN(*--vp)) {
-            if (AT_BUF_START(p)) {
-                cpp.out_ptr = cpp.tok_ptr = p;
-                p                         = spill_buffer(p);
-            }
-            *--p = *vp;
-        }
+        p = drop_fused_mark(p, vp[-1]);
+        while (!ISWARN(*--vp))
+            p = push_char(p, *vp);
         if ((unsigned char)*vp == WARN_MARK) { // insert the expanded actual param
             ca = expanded[*--vp - 1];
-            while (*--ca) {
-                if (AT_BUF_START(p)) {
-                    cpp.out_ptr = cpp.tok_ptr = p;
-                    p                         = spill_buffer(p);
-                }
-                *--p = *ca;
-            }
+            while (*--ca)
+                p = push_char(p, *ca);
         } else if ((unsigned char)*vp == STRINGIZE_MARK) { // '#param': push the quoted raw actual
             char *strbuf   = exptxt + EXPTXT_SIZE;         // the third slice of `scratch'
             const char *a1 = actual[*--vp - 1];
@@ -928,17 +968,13 @@ char *expand_macro(char *p, struct symtab *sp)
             while (a0[-1] != '\0') // walk back to the start of this actual's text
                 --a0;
             ce = strbuf + stringize(a0, a1, strbuf);
-            while (ce > strbuf) { // push the built string back-to-front
-                if (AT_BUF_START(p)) {
-                    cpp.out_ptr = cpp.tok_ptr = p;
-                    p                         = spill_buffer(p);
-                }
-                *--p = *--ce;
-            }
+            while (ce > strbuf) // push the built string back-to-front
+                p = push_char(p, *--ce);
         } else if ((unsigned char)*vp ==
                    PASTE_MARK) { // '##' operand: push the RAW actual, unexpanded
             const char *a1 = actual[*--vp - 1];
             const char *a0 = a1;
+            int fused;             // is the operand's last identifier being pasted to the next one?
             while (a0[-1] != '\0') // walk back to the start of this actual's text
                 --a0;
             // without the blanks around it (the one after a comma), which would split
@@ -947,12 +983,17 @@ char *expand_macro(char *p, struct symtab *sp)
                 ++a0;
             while (a1 > a0 && (a1[-1] == ' ' || a1[-1] == '\t' || a1[-1] == '\n'))
                 --a1;
+            if (a1 > a0)
+                p = drop_fused_mark(p, a1[-1]);
+            fused = ISID(*p) != 0;
             while (a1 > a0) { // push it back-to-front, adjacent to its neighbor
-                if (AT_BUF_START(p)) {
-                    cpp.out_ptr = cpp.tok_ptr = p;
-                    p                         = spill_buffer(p);
+                char c = *--a1;
+                if (fused && !ISID(c)) {
+                    fused = 0;
+                    if ((unsigned char)c == NOEXPAND_MARK)
+                        continue; // the pasted token is a new one, and may expand
                 }
-                *--p = *--a1;
+                p = push_char(p, c);
             }
         } else if ((unsigned char)*vp == COMMA_PASTE_MARK) { // GNU ", ## __VA_ARGS__": raw actual,
             const char *a1 = actual[*--vp - 1];              // with the comma dropped when empty
@@ -960,18 +1001,9 @@ char *expand_macro(char *p, struct symtab *sp)
             while (a0[-1] != '\0') // walk back to the start of this actual's text
                 --a0;
             if (a1 > a0) { // non-empty: push the actual, then re-emit the comma
-                while (a1 > a0) {
-                    if (AT_BUF_START(p)) {
-                        cpp.out_ptr = cpp.tok_ptr = p;
-                        p                         = spill_buffer(p);
-                    }
-                    *--p = *--a1;
-                }
-                if (AT_BUF_START(p)) {
-                    cpp.out_ptr = cpp.tok_ptr = p;
-                    p                         = spill_buffer(p);
-                }
-                *--p = ',';
+                while (a1 > a0)
+                    p = push_char(p, *--a1);
+                p = push_char(p, ',');
             }
             // empty: push nothing -- the comma is elided.
         } else

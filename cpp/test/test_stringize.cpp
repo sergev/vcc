@@ -37,3 +37,15 @@ TEST_F(Stringize, HashNotFollowedByParamDiagnosed)
 {
     EXPECT_PP_DIAGNOSES("#define S(x) # notaparam\nS(1)\n");
 }
+
+// A name painted by the argument's expansion (§6.10.3.4p2) is spelled as itself.
+TEST_F(Stringize, PaintedName)
+{
+    EXPECT_TOKENS(R"(
+#define STR(x) #x
+#define XSTR(x) STR(x)
+#define A A+1
+XSTR(A) XSTR(A "A" A)
+)",
+                  R"("A+1" "A+1 \"A\" A+1")");
+}

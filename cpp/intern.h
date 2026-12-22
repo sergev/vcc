@@ -80,8 +80,8 @@
 #define XMAC1(c, bit, op) // SCW1 disabled: no-op
 #endif
 
-// Marker bytes stored inside macro bodies (and, for PAINT_END_MARK, the live scan
-// buffer).  Their values sit outside legal ASCII/EBCDIC so they cannot collide with
+// Marker bytes stored inside macro bodies (and, for PAINT_END_MARK and NOEXPAND_MARK,
+// the live scan buffer).  Their values sit outside legal ASCII/EBCDIC so they cannot collide with
 // real source characters.  As an enum these constants are int-typed, so (char may be
 // signed on this host) writing one into a char buffer needs a (char) cast, and a byte
 // read back must be cast to (unsigned char) before comparing it; see scan.c/macro.c.
@@ -91,6 +91,7 @@ enum macro_mark {
     PASTE_MARK       = 0xFC, // '##' operand: insert the raw actual, fused to its neighbor
     PAINT_END_MARK   = 0xFB, // §6.10.3.4 end of a macro's expansion region (blue paint)
     COMMA_PASTE_MARK = 0xFA, // GNU ", ## __VA_ARGS__": raw actual, drop the comma if empty
+    NOEXPAND_MARK    = 0xF9, // §6.10.3.4p2 the identifier right after it never expands
 };
 
 // buffer.c -- scan-buffer refill/spill and output

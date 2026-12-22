@@ -53,3 +53,25 @@ TEST_F(Paste, ArgumentAfterCommaPastes)
 {
     EXPECT_TOKENS("#define F(a, b) K_##b a##_K\nF( x , y )\n", "K_y x_K");
 }
+
+// ## makes a new token: it may expand even if an operand is a painted name (§6.10.3.4p2),
+// while a painted name next to a placemarker stays painted.
+TEST_F(Paste, PaintedOperand)
+{
+    const std::string defs = R"(
+#define C(a, b) a##b
+#define D(a, b) C(a, b)
+#define L(a) x_##a a##_x
+#define M(a) L(a)
+#define A A
+#define N N+1
+#define AB left
+#define BA right
+#define x_A both
+#define A_x sides
+)";
+    EXPECT_TOKENS(defs + "D(A,B) D(B,A)\n", "left right");
+    EXPECT_TOKENS(defs + "M(A)\n", "both sides");
+    EXPECT_TOKENS(defs + "D(N A,B) D(B,A N)\n", "N+1 left right N+1");
+    EXPECT_TOKENS(defs + "D(A,) D(,A) D(N,) D(,N)\n", "A A N+1 N+1");
+}

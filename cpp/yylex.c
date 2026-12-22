@@ -11,9 +11,9 @@ static intmax_t str_to_int(char *st, int b, int *is_unsigned);
 // (parser.c).  It reads from the scan buffer via skip_blanks/scan_token,
 // recognizing two-character operators (||, &&, ==, ...), single-character
 // operators, numbers, character constants, the "defined" keyword, and
-// identifiers.  A number's value is left in cpp.tok_value.  An identifier is
-// looked up: a defined macro name becomes 1, an undefined one becomes 0 -- which
-// is exactly how "#if SOMENAME" is supposed to behave.  Returns "stop" at the
+// identifiers.  A number's value is left in cpp.tok_value.  An identifier after
+// "defined" is looked up: a macro name becomes 1, any other 0.  Elsewhere it is one
+// that macro expansion left over, and becomes 0 (§6.10.1p4).  Returns "stop" at the
 // end of the line.
 //
 int lex_if_token()
@@ -60,13 +60,14 @@ int lex_if_token()
                 ++cpp.false_level;
                 val = DEFINED;
             } else {
-                sp = lookup(cpp.tok_ptr, -1);
+                sp            = lookup(cpp.tok_ptr, -1);
+                cpp.tok_value = 0;
                 if (ifdef != 0) {
                     ifdef = 0;
                     --cpp.false_level;
+                    cpp.tok_value = (sp->value == 0) ? 0 : 1;
                 }
-                cpp.tok_value = (sp->value == 0) ? 0 : 1;
-                val           = number;
+                val = number;
             }
         } else if (*cpp.tok_ptr == '\'') { // character constant
             val = number;

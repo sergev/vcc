@@ -42,6 +42,66 @@ TEST_F(Macro, SelfReference)
     EXPECT_TOKENS("#define X X\nX\n", "X");
 }
 
+// §6.10.3.4p2: a name not replaced inside its own expansion is never replaced again,
+// even where the expansion is an argument and is rescanned outside the macro.
+TEST_F(Macro, PaintedNameStaysPaintedInArgument)
+{
+    EXPECT_TOKENS(R"(
+#define f(x) x
+#define A A+1
+f(A) f(f(A)) f(f(f(A))) A
+)",
+                  "A+1 A+1 A+1 A+1");
+}
+
+TEST_F(Macro, PaintedNameMutualRecursion)
+{
+    EXPECT_TOKENS(R"(
+#define g(x) [x]
+#define A B
+#define B A+1
+g(A) g(B) A B
+)",
+                  "[A+1] [B+1] A+1 B+1");
+}
+
+// The painted name is function-like, and a '(' follows it only after substitution.
+TEST_F(Macro, PaintedFunctionLikeNameInArgument)
+{
+    EXPECT_TOKENS(R"(
+#define g(x) x
+#define h(x) x h
+g(h(1)(2)) h(3)
+)",
+                  "1 h(2) 3 h");
+}
+
+// The call opens inside A's expansion and closes after it: the argument leaves the
+// expansion while it is being collected.
+TEST_F(Macro, PaintedNameInCallClosedOutside)
+{
+    EXPECT_TOKENS(R"(
+#define g(x) x
+#define A g(A
+A )
+A ) end
+)",
+                  "A A end");
+}
+
+// Marks travel through pushback buffers: the arguments are long, and so is their expansion.
+TEST_F(Macro, PaintedNamesInLongArguments)
+{
+    std::string args, want;
+    for (int i = 0; i < 1000; ++i) {
+        args += "A ";
+        want += "[ A ] ";
+    }
+    const std::string defs =
+        "#define f(x) x\n#define g(x) f(f(x)) f(x) f(f(f(x)))\n#define A [ A ]\n";
+    EXPECT_TOKENS(defs + "g(" + args + ")\n", want + want + want);
+}
+
 // A function-like invocation may span several physical lines.
 TEST_F(Macro, InvocationSpansLines)
 {

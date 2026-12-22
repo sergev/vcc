@@ -111,3 +111,12 @@ TEST_F(Conditional, IllegalOctalDigit)
 {
     EXPECT_PP_DIAGNOSES("#if 09\n#endif\n");
 }
+
+// §6.10.1p4: a macro name left unexpanded in its own expansion is an identifier that
+// remains after macro expansion, so 0.
+TEST_F(Conditional, PaintedNameIsZero)
+{
+    EXPECT_TOKENS("#define A A\n#if A\nyes\n#else\nno\n#endif\n", "no");
+    EXPECT_TOKENS("#define A B\n#define B A + 1\n#if A == 1 && B == 1\nyes\n#endif\n", "yes");
+    EXPECT_TOKENS("#define A A\n#if defined A && defined(A) && !A\nyes\n#endif\n", "yes");
+}

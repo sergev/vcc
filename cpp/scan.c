@@ -67,6 +67,15 @@ char *scan_token(char *p)
                 --cpp.paint_top;           // region closes: the macro may expand again
             cpp.out_ptr = cpp.tok_ptr = p; // skip the marker (never emitted)
             goto again;
+        // §6.10.3.4p2: the identifier after this mark was painted once and never
+        // expands again.  The mark stays while the text is still a macro argument
+        // (being collected, or prescanned), and is dropped on the way out.
+        case NOEXPAND_MARK:
+            if (cpp.false_level == 0 && cpp.arg_depth == 0) {
+                flush_output();
+                cpp.out_ptr = cpp.tok_ptr = p;
+            }
+            goto nomac;
         // Two-character operators in a #if expression (||, &&, ==, !=, <=, >=,
         // <<, >>): glue the second character on so the lexer sees one token.
         case '|':
@@ -332,9 +341,9 @@ char *scan_token(char *p)
             break;
         // An identifier start: a letter, '_', or a high byte (a UTF-8 name such
         // as a Cyrillic macro name).  char_class marks exactly those IDENT --
-        // digits are NUMBR and handled above, and the five marker bytes are
+        // digits are NUMBR and handled above, and the six marker bytes are
         // cleared back to 0 in cpp.c -- so one lookup selects the case.  It is a
-        // guarded default rather than the label list plus `case 0x80 ... 0xF9:
+        // guarded default rather than the label list plus `case 0x80 ... 0xF8:
         // case 0xFF:` because the GCC case-range extension is not C11 and
         // b6parse (https://github.com/besm6/c-compiler/) does not parse it.
         // Every other byte, a stray marker included, breaks out here and is

@@ -98,7 +98,8 @@ The arithmetic is in `intmax_t`, or `uintmax_t` when an operand is unsigned (C11
   comma elision (`, ## __VA_ARGS__`).
 - The `#` and `##` operators, with their C11 constraints.
 - Rescanning with recursion prevention (the "blue paint" rule of §6.10.3.4); `-R`
-  overrides it.
+  overrides it. A name left unexpanded in its own expansion never expands later, also
+  when passed on in a macro argument; `##` makes a new token, which may.
 - A wrong argument count is an error. An identical redefinition is accepted silently, an
   incompatible one warned.
 
