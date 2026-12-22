@@ -314,7 +314,7 @@ TEST_F(TacBinaryTest, ReturnVar)
 
 TEST_F(TacBinaryTest, AllConversionInstructions)
 {
-    Tac_InstructionKind kinds[] = {
+    const Tac_InstructionKind kinds[] = {
         TAC_INSTRUCTION_SIGN_EXTEND,    TAC_INSTRUCTION_TRUNCATE,
         TAC_INSTRUCTION_ZERO_EXTEND,    TAC_INSTRUCTION_DOUBLE_TO_INT,
         TAC_INSTRUCTION_DOUBLE_TO_UINT, TAC_INSTRUCTION_INT_TO_DOUBLE,
@@ -343,7 +343,7 @@ TEST_F(TacBinaryTest, AllConversionInstructions)
 
 TEST_F(TacBinaryTest, AllUnaryInstructions)
 {
-    Tac_UnaryOperator ops[] = { TAC_UNARY_COMPLEMENT, TAC_UNARY_NEGATE, TAC_UNARY_NOT };
+    const Tac_UnaryOperator ops[] = { TAC_UNARY_COMPLEMENT, TAC_UNARY_NEGATE, TAC_UNARY_NOT };
 
     for (auto op : ops) {
         Tac_Program *orig            = tac_new_program();
@@ -368,7 +368,7 @@ TEST_F(TacBinaryTest, AllUnaryInstructions)
 
 TEST_F(TacBinaryTest, AllBinaryInstructions)
 {
-    Tac_BinaryOperator ops[] = {
+    const Tac_BinaryOperator ops[] = {
         TAC_BINARY_ADD,          TAC_BINARY_SUBTRACT,         TAC_BINARY_MULTIPLY,
         TAC_BINARY_DIVIDE,       TAC_BINARY_REMAINDER,        TAC_BINARY_EQUAL,
         TAC_BINARY_NOT_EQUAL,    TAC_BINARY_LESS_THAN,        TAC_BINARY_LESS_OR_EQUAL,
@@ -792,7 +792,7 @@ TEST_F(TacBinaryTest, InstructionSequence)
 
 TEST_F(TacBinaryTest, AllScalarTypes)
 {
-    Tac_TypeKind kinds[] = {
+    const Tac_TypeKind kinds[] = {
         TAC_TYPE_SCHAR,     TAC_TYPE_UCHAR,  TAC_TYPE_SHORT, TAC_TYPE_INT,   TAC_TYPE_LONG,
         TAC_TYPE_LONG_LONG, TAC_TYPE_USHORT, TAC_TYPE_UINT,  TAC_TYPE_ULONG, TAC_TYPE_ULONG_LONG,
         TAC_TYPE_FLOAT,     TAC_TYPE_DOUBLE, TAC_TYPE_VOID,

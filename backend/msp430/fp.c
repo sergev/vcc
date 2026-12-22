@@ -74,14 +74,14 @@ static bool compare_helper(Tac_BinaryOperator op, int size, const char **name, i
 static void load_operands(Gen *g, const Tac_Val *a, const Tac_Val *b, int size, bool r8)
 {
     if (size == 8 && r8) {
-        Load l[2] = { { a, 8, 4, EXT_TYPE }, { b, 12, 4, EXT_TYPE } };
+        const Load l[2] = { { a, 8, 4, EXT_TYPE }, { b, 12, 4, EXT_TYPE } };
         load_vals(g, l, 2);
     } else if (size == 8) {
         for (int i = 0; i < 4; i++)
             emit2(g, MSP_MOV, val_word(g, b, i), msp_indexed(MSP_SP, NULL, 2 * i));
         load_val(g, a, 12, 4, EXT_TYPE);
     } else {
-        Load l[2] = { { a, 12, 2, EXT_TYPE }, { b, 14, 2, EXT_TYPE } };
+        const Load l[2] = { { a, 12, 2, EXT_TYPE }, { b, 14, 2, EXT_TYPE } };
         load_vals(g, l, 2);
     }
 }

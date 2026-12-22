@@ -745,7 +745,8 @@ void load_val(Gen *g, const Tac_Val *v, int reg, int n, Ext ext)
 
 void load_two(Gen *g, const Tac_Val *v1, int reg1, int n1, const Tac_Val *v2, int reg2, int n2)
 {
-    Load l[2] = { { v1, regs_range(reg1, n1), EXT_TYPE }, { v2, regs_range(reg2, n2), EXT_TYPE } };
+    const Load l[2] = { { v1, regs_range(reg1, n1), EXT_TYPE },
+                        { v2, regs_range(reg2, n2), EXT_TYPE } };
     load_vals(g, l, 2);
 }
 

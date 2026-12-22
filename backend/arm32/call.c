@@ -701,7 +701,7 @@ void gen_return(Gen *g, const Tac_Val *v)
         else if (a32_is_fp(rt) && vfp)
             load_val(g, A32_S0, v);
         else if (a32_size(rt) == 8) {
-            WordLoad w[2] = { { A32_R0, v, rt, 0 }, { A32_R0 + 1, v, rt, 1 } };
+            const WordLoad w[2] = { { A32_R0, v, rt, 0 }, { A32_R0 + 1, v, rt, 1 } };
             load_words(g, w, 2);
         } else {
             load_as(g, A32_R0, v, rt);

@@ -68,7 +68,7 @@ static void gen_copy(Gen *g, const Tac_Val *src, const Tac_Val *dst)
     int dr = var_reg(g, dst), sr = var_reg(g, src);
     const Tac_Type *st = val_type(g, src);
     if (dr >= 0 && var_reg_hi(g, dst) >= 0) {
-        WordLoad w[2] = { { dr, src, t, 0 }, { var_reg_hi(g, dst), src, t, 1 } };
+        const WordLoad w[2] = { { dr, src, t, 0 }, { var_reg_hi(g, dst), src, t, 1 } };
         load_words(g, w, 2);
         return;
     }

@@ -510,12 +510,12 @@ static void arith_helper(Gen *g, const Tac_Instruction *in, int n)
         { "__mspabi_remu", "__mspabi_remul", "__mspabi_remull" },
     };
     const Tac_Val *a = in->u.binary.src1, *b = in->u.binary.src2;
-    Load l[2] = { { a, n == 4 ? 8 : 12, n, EXT_TYPE },
-                  { b,
-                    n == 4   ? 12
-                    : n == 1 ? 13
-                             : 14,
-                    n, EXT_TYPE } };
+    const Load l[2] = { { a, n == 4 ? 8 : 12, n, EXT_TYPE },
+                        { b,
+                          n == 4   ? 12
+                          : n == 1 ? 13
+                                   : 14,
+                          n, EXT_TYPE } };
     load_vals(g, l, 2);
     call_helper(g, names[arith_row(in->u.binary.op)][n == 1 ? 0 : n == 2 ? 1 : 2]);
     store_val(g, in->u.binary.dst, 12, n);
