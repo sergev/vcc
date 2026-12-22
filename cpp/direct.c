@@ -257,243 +257,290 @@ static void enter_if(int was_live, int taken)
 }
 
 //
-// The directive loop -- the top level of the preprocessor.  It scans the input;
-// scan_token hands back control at the '#' that starts each directive line.  We
-// read the directive keyword, dispatch on which built-in it is (comparing the
-// looked-up symbol against the cpp.sym_* handles), and act on it: #define,
+// Act on one directive.  p is just past its '#', and cpp.tok_ptr at the end of the text
+// before it.  We read the directive keyword, dispatch on which built-in it is (comparing
+// the looked-up symbol against the cpp.sym_* handles), and act on it: #define,
 // #include, the #if/#ifdef/#ifndef/#else/#endif conditional stack (tracked by
-// true_level/false_level), #undef, and #line.  Text inside a false conditional
-// branch is scanned but not emitted.  This function does not return.
+// true_level/false_level), #undef, and #line.  Returns the scan point after the line.
+//
+static char *do_directive(char *p)
+{
+    const struct symtab *np; // the directive keyword's symbol-table entry
+
+    cpp.dir_line  = cpp.line_no[cpp.inc_level];
+    cpp.dir_level = cpp.inc_level;
+    flush_output();
+    SET_SLOW_SCAN();
+    p              = skip_blanks(p);
+    *--cpp.tok_ptr = SALT;
+    cpp.out_ptr    = cpp.tok_ptr;
+    ++cpp.false_level;
+    np = lookup_token(cpp.tok_ptr, p, 0);
+    --cpp.false_level;
+    if (np == cpp.sym_define) { // define
+        if (cpp.false_level == 0) {
+            p = do_define(p);
+            return p;
+        }
+    } else if (np == cpp.sym_include) { // include
+        if (cpp.false_level == 0) {
+            if (!cpp.in_call) {
+                p = do_include(p);
+                return p;
+            }
+            pperror("'#include' inside the arguments of macro '%s'", cpp.macro_name);
+        }
+    } else if (np == cpp.sym_ifndef) { // ifndef
+        ++cpp.false_level;
+        p  = skip_blanks(p);
+        np = lookup_token(cpp.tok_ptr, p, 0);
+        --cpp.false_level;
+        {
+            int was_live = (cpp.false_level == 0);
+            enter_if(was_live, was_live && np->value == 0);
+        }
+    } else if (np == cpp.sym_ifdef) { // ifdef
+        ++cpp.false_level;
+        p  = skip_blanks(p);
+        np = lookup_token(cpp.tok_ptr, p, 0);
+        --cpp.false_level;
+        {
+            int was_live = (cpp.false_level == 0);
+            enter_if(was_live, was_live && np->value != 0);
+        }
+    } else if (np == cpp.sym_endif) { // endif
+        if (cpp.if_top == 0)
+            pperror("'#endif' without '#if'", 0);
+        else {
+            if (cpp.false_level) {
+                if (--cpp.false_level == 0)
+                    emit_line_marker();
+            } else if (cpp.true_level)
+                --cpp.true_level;
+            --cpp.if_top;
+        }
+    } else if (np == cpp.sym_elif) { // elif
+        if (cpp.if_top == 0)
+            pperror("'#elif' without '#if'", 0);
+        else if (cpp.if_taken[cpp.if_top]) {
+            // A branch was already taken (or the whole group is nested in a
+            // skipped region): this #elif must not be taken.
+            if (cpp.false_level == 0) {
+                --cpp.true_level; // close the currently active branch
+                ++cpp.false_level;
+            }
+            // else already skipping -- stay skipping
+        } else {
+            // Still eligible: the group's own skip is exactly one false_level,
+            // so drop it and evaluate the #elif condition.
+            cpp.scan_ptr = p;
+            --cpp.false_level;
+            if (eval_if()) {
+                ++cpp.true_level;
+                cpp.if_taken[cpp.if_top] = 1;
+            } else
+                ++cpp.false_level;
+            p = cpp.scan_ptr;
+        }
+    } else if (np == cpp.sym_else) { // else
+        if (cpp.if_top == 0)
+            pperror("'#else' without '#if'", 0);
+        else if (cpp.if_taken[cpp.if_top]) {
+            // Some branch already taken: skip the #else branch.
+            if (cpp.false_level == 0) {
+                --cpp.true_level;
+                ++cpp.false_level;
+            }
+        } else {
+            // No branch taken yet: take the #else branch.
+            --cpp.false_level;
+            ++cpp.true_level;
+            cpp.if_taken[cpp.if_top] = 1;
+            emit_line_marker();
+        }
+    } else if (np == cpp.sym_undef) { // undefine
+        if (cpp.false_level == 0) {
+            struct symtab *usp;
+            char saved;
+            int is_def;
+            ++cpp.false_level;
+            p   = skip_blanks(p);
+            usp = lookup_token(cpp.tok_ptr, p, 0); // look only, do not DROP yet
+            // "defined" is never a table entry, so match it by token text.
+            saved  = *p;
+            *p     = '\0';
+            is_def = (strcmp(cpp.tok_ptr, "defined") == 0);
+            *p     = saved;
+            if (is_def) // §6.10.8.4
+                pperror("'defined' cannot be undefined");
+            else if (usp->name && (unsigned char)usp->name[0] != DROP && usp->predefined)
+                pperror("predefined macro '%s' cannot be undefined", usp->name);
+            else
+                lookup_token(cpp.tok_ptr, p, DROP);
+            --cpp.false_level;
+        }
+    } else if (np == cpp.sym_if) { // if
+        int was_live = (cpp.false_level == 0);
+        int taken    = 0;
+        if (was_live) {
+            cpp.scan_ptr = p;
+            taken        = eval_if();
+            p            = cpp.scan_ptr;
+        }
+        enter_if(was_live, taken);
+    } else if (np == cpp.sym_line) { // line (§6.10.4)
+        if (cpp.false_level == 0) {
+            // STATIC, like #error's msg below: this function is the top-level
+            // loop, entered once from main() and never recursively, so these
+            // are one buffer each for the life of the run -- and as automatics
+            // they would sit under every macro expansion on the stack, which
+            // is 4,096 words on the BESM-6 with nothing checking it.
+            static char optext[BUFSIZ]; // raw operand text
+            static char expbuf[BUFSIZ]; // operands after macro expansion
+            static char fbuf[BUFSIZ];   // extracted file name
+            char *cp, *e;
+
+            // Collect the raw operand text up to end of line.  Reaching the
+            // '\n' here counts the directive line (scan_token bumps line_no);
+            // we set the presumed line number afterwards so it is not perturbed.
+            p  = skip_blanks(p);
+            cp = optext;
+            while (*cpp.tok_ptr != '\n') {
+                while (cpp.tok_ptr < p && cp < optext + sizeof(optext) - 1)
+                    *cp++ = *cpp.tok_ptr++;
+                cpp.out_ptr = cpp.tok_ptr = p;
+                p                         = scan_token(p);
+            }
+            // Back p onto the terminating '\n' the last scan_token consumed:
+            // the loop resumes with a FAST scan looking for "\n#", and a p
+            // past that newline walks over the next line's directive.  It is
+            // then counted twice, so the presumed line is set one low below.
+            // README.md, "A directive after #line".
+            p   = cpp.tok_ptr;
+            *cp = '\0';
+            // §6.10.4p5: the operands are macro-expanded before use.
+            expand_text(optext, cp, expbuf, sizeof(expbuf));
+            e = expbuf;
+            while (*e == ' ' || *e == '\t')
+                ++e;
+            if (*e < '0' || *e > '9')
+                pperror("expected a line number after '#line'",
+                        0); // §6.10.4: first operand must be a digit sequence
+            else {
+                const char *fname = 0;
+                int num           = (int)strtol(e, &e, 10);
+                while (*e == ' ' || *e == '\t')
+                    ++e;
+                if (*e == '"') { // optional "file-name"
+                    char *fp = fbuf;
+                    ++e;
+                    while (*e && *e != '"' && fp < fbuf + sizeof(fbuf) - 1)
+                        *fp++ = *e++;
+                    *fp   = '\0';
+                    fname = fbuf;
+                }
+                // Update the presumed location that __LINE__/__FILE__ report.
+                cpp.line_no[cpp.inc_level] = num;
+                if (fname)
+                    cpp.inc_file[cpp.inc_level] = save_string(fname);
+                if (cpp.opt_no_lines == 0)
+                    emit_line_marker();
+                // ...and one low, the re-scanned newline bumping it back.
+                --cpp.line_no[cpp.inc_level];
+            }
+            return p;
+        }
+    } else if (np == cpp.sym_error) { // error (§6.10.5)
+        if (cpp.false_level == 0) {
+            static char msg[BUFSIZ]; // the diagnostic tokens, used literally
+            char *cp = msg;
+
+            p = skip_blanks(p);
+            while (*cpp.tok_ptr != '\n') {
+                while (cpp.tok_ptr < p && cp < msg + sizeof(msg) - 1)
+                    *cp++ = *cpp.tok_ptr++;
+                cpp.out_ptr = cpp.tok_ptr = p;
+                p                         = scan_token(p);
+            }
+            *cp = '\0';
+            pperror("#error %s", msg); // msg is a %s arg, so a '%' in it is harmless
+            return p;
+        }
+        // Inside a skipped conditional group: inert; fall through to the
+        // shared drain-to-'\n' loop below, like a skipped #define/#undef.
+    } else if (np == cpp.sym_pragma) { // pragma (§6.10.6): accept, ignore unknown
+        // "#pragma once" (not C11, but in every compiler) marks the file as
+        // included; any other falls through to the shared drain, which swallows
+        // the line without error (a conformant tool ignores unknown pragmas).
+        if (cpp.false_level == 0) {
+            ++cpp.false_level;
+            p = skip_blanks(p);
+            --cpp.false_level;
+            if (p - cpp.tok_ptr == 4 && strncmp(cpp.tok_ptr, "once", 4) == 0)
+                add_once_file(cpp.in_fd);
+        }
+    } else if (*++cpp.tok_ptr == '\n')
+        cpp.out_ptr = cpp.tok_ptr; // allows blank line after #
+    else if (!in_assembler())
+        pperror("invalid preprocessing directive '#%.*s'", (int)(p - cpp.tok_ptr), cpp.tok_ptr);
+    // else an assembler comment ("# text" in a .S file), dropped as GCC does
+    // flush to lf
+    ++cpp.false_level;
+    while (*cpp.tok_ptr != '\n') {
+        cpp.out_ptr = cpp.tok_ptr = p;
+        p                         = scan_token(p);
+    }
+    --cpp.false_level;
+    return p;
+}
+
+//
+// The arguments of a macro call have reached a line that begins with '#'; p is at its
+// start.  §6.10.3p11 leaves this undefined; as in GCC, the directives are obeyed.  Act on
+// them all, passing over the groups they skip, and return the scan point after them.
+//
+char *call_directives(char *p)
+{
+    int paren_level = cpp.paren_level, call_line = cpp.call_line;
+    char *call_file = cpp.call_file, *macro_name = cpp.macro_name;
+
+    do {
+        --cpp.false_level;   // it keeps the arguments from being expanded
+        cpp.paren_level = 0; // the directive may call macros itself
+        do {
+            cpp.out_ptr = cpp.tok_ptr = p; // the newline is not output here
+            SET_FAST_SCAN();
+            p = scan_token(p); // to the '#', over a skipped group
+            if (*cpp.tok_ptr == '\n')
+                ++cpp.tok_ptr;
+            p              = do_directive(p);
+            cpp.macro_name = macro_name;
+        } while (cpp.false_level != 0);
+        cpp.dir_line = 0;
+        cpp.out_ptr = cpp.tok_ptr = p;
+        cpp.paren_level           = paren_level;
+        cpp.call_line             = call_line;
+        cpp.call_file             = call_file;
+        ++cpp.false_level;
+        SET_SLOW_SCAN();
+    } while (directive_follows(&p));
+    return p;
+}
+
+//
+// The directive loop -- the top level of the preprocessor.  It scans the input;
+// scan_token hands back control at the '#' that starts each directive line.  Text
+// inside a false conditional branch is scanned but not emitted.  This function does
+// not return.
 //
 char *process_directives(char *p)
 {
     for (;;) {
-        const struct symtab *np; // the directive keyword's symbol-table entry
         cpp.dir_line = 0;
         SET_FAST_SCAN();
         p = scan_token(p);
         if (*cpp.tok_ptr == '\n')
             ++cpp.tok_ptr;
-        cpp.dir_line  = cpp.line_no[cpp.inc_level];
-        cpp.dir_level = cpp.inc_level;
-        flush_output();
-        SET_SLOW_SCAN();
-        p              = skip_blanks(p);
-        *--cpp.tok_ptr = SALT;
-        cpp.out_ptr    = cpp.tok_ptr;
-        ++cpp.false_level;
-        np = lookup_token(cpp.tok_ptr, p, 0);
-        --cpp.false_level;
-        if (np == cpp.sym_define) { // define
-            if (cpp.false_level == 0) {
-                p = do_define(p);
-                continue;
-            }
-        } else if (np == cpp.sym_include) { // include
-            if (cpp.false_level == 0) {
-                p = do_include(p);
-                continue;
-            }
-        } else if (np == cpp.sym_ifndef) { // ifndef
-            ++cpp.false_level;
-            p  = skip_blanks(p);
-            np = lookup_token(cpp.tok_ptr, p, 0);
-            --cpp.false_level;
-            {
-                int was_live = (cpp.false_level == 0);
-                enter_if(was_live, was_live && np->value == 0);
-            }
-        } else if (np == cpp.sym_ifdef) { // ifdef
-            ++cpp.false_level;
-            p  = skip_blanks(p);
-            np = lookup_token(cpp.tok_ptr, p, 0);
-            --cpp.false_level;
-            {
-                int was_live = (cpp.false_level == 0);
-                enter_if(was_live, was_live && np->value != 0);
-            }
-        } else if (np == cpp.sym_endif) { // endif
-            if (cpp.if_top == 0)
-                pperror("'#endif' without '#if'", 0);
-            else {
-                if (cpp.false_level) {
-                    if (--cpp.false_level == 0)
-                        emit_line_marker();
-                } else if (cpp.true_level)
-                    --cpp.true_level;
-                --cpp.if_top;
-            }
-        } else if (np == cpp.sym_elif) { // elif
-            if (cpp.if_top == 0)
-                pperror("'#elif' without '#if'", 0);
-            else if (cpp.if_taken[cpp.if_top]) {
-                // A branch was already taken (or the whole group is nested in a
-                // skipped region): this #elif must not be taken.
-                if (cpp.false_level == 0) {
-                    --cpp.true_level; // close the currently active branch
-                    ++cpp.false_level;
-                }
-                // else already skipping -- stay skipping
-            } else {
-                // Still eligible: the group's own skip is exactly one false_level,
-                // so drop it and evaluate the #elif condition.
-                cpp.scan_ptr = p;
-                --cpp.false_level;
-                if (eval_if()) {
-                    ++cpp.true_level;
-                    cpp.if_taken[cpp.if_top] = 1;
-                } else
-                    ++cpp.false_level;
-                p = cpp.scan_ptr;
-            }
-        } else if (np == cpp.sym_else) { // else
-            if (cpp.if_top == 0)
-                pperror("'#else' without '#if'", 0);
-            else if (cpp.if_taken[cpp.if_top]) {
-                // Some branch already taken: skip the #else branch.
-                if (cpp.false_level == 0) {
-                    --cpp.true_level;
-                    ++cpp.false_level;
-                }
-            } else {
-                // No branch taken yet: take the #else branch.
-                --cpp.false_level;
-                ++cpp.true_level;
-                cpp.if_taken[cpp.if_top] = 1;
-                emit_line_marker();
-            }
-        } else if (np == cpp.sym_undef) { // undefine
-            if (cpp.false_level == 0) {
-                struct symtab *usp;
-                char saved;
-                int is_def;
-                ++cpp.false_level;
-                p   = skip_blanks(p);
-                usp = lookup_token(cpp.tok_ptr, p, 0); // look only, do not DROP yet
-                // "defined" is never a table entry, so match it by token text.
-                saved  = *p;
-                *p     = '\0';
-                is_def = (strcmp(cpp.tok_ptr, "defined") == 0);
-                *p     = saved;
-                if (is_def) // §6.10.8.4
-                    pperror("'defined' cannot be undefined");
-                else if (usp->name && (unsigned char)usp->name[0] != DROP && usp->predefined)
-                    pperror("predefined macro '%s' cannot be undefined", usp->name);
-                else
-                    lookup_token(cpp.tok_ptr, p, DROP);
-                --cpp.false_level;
-            }
-        } else if (np == cpp.sym_if) { // if
-            int was_live = (cpp.false_level == 0);
-            int taken    = 0;
-            if (was_live) {
-                cpp.scan_ptr = p;
-                taken        = eval_if();
-                p            = cpp.scan_ptr;
-            }
-            enter_if(was_live, taken);
-        } else if (np == cpp.sym_line) { // line (§6.10.4)
-            if (cpp.false_level == 0) {
-                // STATIC, like #error's msg below: this function is the top-level
-                // loop, entered once from main() and never recursively, so these
-                // are one buffer each for the life of the run -- and as automatics
-                // they would sit under every macro expansion on the stack, which
-                // is 4,096 words on the BESM-6 with nothing checking it.
-                static char optext[BUFSIZ]; // raw operand text
-                static char expbuf[BUFSIZ]; // operands after macro expansion
-                static char fbuf[BUFSIZ];   // extracted file name
-                char *cp, *e;
-
-                // Collect the raw operand text up to end of line.  Reaching the
-                // '\n' here counts the directive line (scan_token bumps line_no);
-                // we set the presumed line number afterwards so it is not perturbed.
-                p  = skip_blanks(p);
-                cp = optext;
-                while (*cpp.tok_ptr != '\n') {
-                    while (cpp.tok_ptr < p && cp < optext + sizeof(optext) - 1)
-                        *cp++ = *cpp.tok_ptr++;
-                    cpp.out_ptr = cpp.tok_ptr = p;
-                    p                         = scan_token(p);
-                }
-                // Back p onto the terminating '\n' the last scan_token consumed:
-                // the loop resumes with a FAST scan looking for "\n#", and a p
-                // past that newline walks over the next line's directive.  It is
-                // then counted twice, so the presumed line is set one low below.
-                // README.md, "A directive after #line".
-                p   = cpp.tok_ptr;
-                *cp = '\0';
-                // §6.10.4p5: the operands are macro-expanded before use.
-                expand_text(optext, cp, expbuf, sizeof(expbuf));
-                e = expbuf;
-                while (*e == ' ' || *e == '\t')
-                    ++e;
-                if (*e < '0' || *e > '9')
-                    pperror("expected a line number after '#line'",
-                            0); // §6.10.4: first operand must be a digit sequence
-                else {
-                    const char *fname = 0;
-                    int num           = (int)strtol(e, &e, 10);
-                    while (*e == ' ' || *e == '\t')
-                        ++e;
-                    if (*e == '"') { // optional "file-name"
-                        char *fp = fbuf;
-                        ++e;
-                        while (*e && *e != '"' && fp < fbuf + sizeof(fbuf) - 1)
-                            *fp++ = *e++;
-                        *fp   = '\0';
-                        fname = fbuf;
-                    }
-                    // Update the presumed location that __LINE__/__FILE__ report.
-                    cpp.line_no[cpp.inc_level] = num;
-                    if (fname)
-                        cpp.inc_file[cpp.inc_level] = save_string(fname);
-                    if (cpp.opt_no_lines == 0)
-                        emit_line_marker();
-                    // ...and one low, the re-scanned newline bumping it back.
-                    --cpp.line_no[cpp.inc_level];
-                }
-                continue;
-            }
-        } else if (np == cpp.sym_error) { // error (§6.10.5)
-            if (cpp.false_level == 0) {
-                static char msg[BUFSIZ]; // the diagnostic tokens, used literally
-                char *cp = msg;
-
-                p = skip_blanks(p);
-                while (*cpp.tok_ptr != '\n') {
-                    while (cpp.tok_ptr < p && cp < msg + sizeof(msg) - 1)
-                        *cp++ = *cpp.tok_ptr++;
-                    cpp.out_ptr = cpp.tok_ptr = p;
-                    p                         = scan_token(p);
-                }
-                *cp = '\0';
-                pperror("#error %s", msg); // msg is a %s arg, so a '%' in it is harmless
-                continue;
-            }
-            // Inside a skipped conditional group: inert; fall through to the
-            // shared drain-to-'\n' loop below, like a skipped #define/#undef.
-        } else if (np == cpp.sym_pragma) { // pragma (§6.10.6): accept, ignore unknown
-            // "#pragma once" (not C11, but in every compiler) marks the file as
-            // included; any other falls through to the shared drain, which swallows
-            // the line without error (a conformant tool ignores unknown pragmas).
-            if (cpp.false_level == 0) {
-                ++cpp.false_level;
-                p = skip_blanks(p);
-                --cpp.false_level;
-                if (p - cpp.tok_ptr == 4 && strncmp(cpp.tok_ptr, "once", 4) == 0)
-                    add_once_file(cpp.in_fd);
-            }
-        } else if (*++cpp.tok_ptr == '\n')
-            cpp.out_ptr = cpp.tok_ptr; // allows blank line after #
-        else if (!in_assembler())
-            pperror("invalid preprocessing directive '#%.*s'", (int)(p - cpp.tok_ptr), cpp.tok_ptr);
-        // else an assembler comment ("# text" in a .S file), dropped as GCC does
-        // flush to lf
-        ++cpp.false_level;
-        while (*cpp.tok_ptr != '\n') {
-            cpp.out_ptr = cpp.tok_ptr = p;
-            p                         = scan_token(p);
-        }
-        --cpp.false_level;
+        p = do_directive(p);
     }
 }

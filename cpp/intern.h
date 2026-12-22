@@ -106,6 +106,7 @@ char *scan_token(char *p); // scan the next token, handling comments/strings/etc
 
 // direct.c -- directive dispatch and -D/-U/builtin setup
 char *process_directives(char *p);               // the main "handle each # line" loop
+char *call_directives(char *p);                  // the same inside a macro call's arguments
 struct symtab *define_symbol(const char *s);     // turn a "-D name=value" string into a macro
 struct symtab *install_directive(const char *s); // register a built-in like "#define"
 
@@ -113,6 +114,7 @@ struct symtab *install_directive(const char *s); // register a built-in like "#d
 char *do_define(char *p);                                    // parse and store a #define
 struct symtab *lookup_token(char *p1, char *p2, int enterf); // look up the token in [p1,p2)
 char *expand_macro(char *p, struct symtab *sp);              // expand a macro call in place
+int directive_follows(char **p);                             // is the next line a directive?
 char *expand_text(const char *a0, const char *a1, char *out,
                   int cap); // fully expand [a0,a1) into out
 

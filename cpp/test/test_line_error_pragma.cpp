@@ -239,3 +239,27 @@ TEST_F(LineControl, LinesAfterBareNameInHeader)
     EXPECT_EQ(LineOf(r.out, "three"), 3);
     EXPECT_EQ(LineOf(r.out, "four"), 4);
 }
+
+TEST_F(LineControl, LinesAfterDirectivesInCall)
+{
+    const Result r = Preprocess(R"(#define F(x) [x]
+F(1
+#if 0
+no /* a
+comment */
+#else
++ 2
+#endif
+) nine __LINE__
+ten __LINE__
+F(
+#line 50
+) fifty __LINE__
+next __LINE__
+)");
+    EXPECT_EQ(Normalize(r.out), Normalize("[1 + 2] nine 9 ten 10 [ ] fifty 50 next 51"));
+    EXPECT_EQ(LineOf(r.out, "nine"), 9);
+    EXPECT_EQ(LineOf(r.out, "ten"), 10);
+    EXPECT_EQ(LineOf(r.out, "fifty"), 50);
+    EXPECT_EQ(LineOf(r.out, "next"), 51);
+}

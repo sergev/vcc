@@ -178,3 +178,69 @@ TEST_F(Conditional, FunctionLikeMacroUnterminated)
     Result r = Preprocess("#define ID(x) x\n#if ID(1\nno\n#endif\nend\n");
     EXPECT_EQ(Normalize(r.out), "end");
 }
+
+// §6.10.3p11 leaves directives inside a macro call's arguments undefined; as in GCC, they
+// are obeyed.
+TEST_F(Conditional, DirectivesInArguments)
+{
+    const std::string defs = "#define F(x) [x]\n#define G(x, y) <x|y>\n";
+    EXPECT_TOKENS(defs + "F(1\n#if 1\n2\n#endif\n)\n", "[1 2]");
+    EXPECT_TOKENS(defs + "F(\n#if 0\n2 ) (\n#elif F\n3\n  #  else\n4\n#endif\n5) end\n",
+                  "[4 5] end");
+    EXPECT_TOKENS(defs + "G(1\n#ifdef F\n, 2)\n#else\n, 3)\n#endif\nend\n", "<1|2> end");
+    EXPECT_TOKENS(defs + R"(G(
+#if 0
+#if 1
+no
+#else
+no
+#endif
+#else
+#if F
+#else
+yes
+#endif
+#endif
+, F(
+#ifndef F
+no
+#endif
+)) end
+)",
+                  "<yes| [ ]> end");
+    // A macro call in the directive itself does not disturb the one being read.
+    EXPECT_TOKENS("#define ID(x) x\n" + defs + "F((1\n#if ID(ID((2))) == 2\n+ 2)\n#endif\n) end\n",
+                  "[(1 + 2) ] end");
+}
+
+TEST_F(Conditional, DefinitionsInArguments)
+{
+    EXPECT_TOKENS(R"(
+#define F(x) [x]
+F(1
+#define Z 5
+Z)
+F(2
+#undef F
+#define F(x) <x>
+3) F(4)
+)",
+                  "[1 5] [2 3] <4>");
+}
+
+// GCC rejects an #include there too.
+TEST_F(Conditional, IncludeInArgumentsDiagnosed)
+{
+    const std::string src = "#define F(x) [x]\nF(1\n#include \"h.h\"\n2)\nend\n";
+    const Result r        = Preprocess(src, {}, { { "h.h", "7\n" } });
+    EXPECT_NE(r.exit_code, 0);
+    EXPECT_EQ(Normalize(r.out), "[ 1 2 ] end");
+}
+
+// An argument whose own expansion opens a call does not read on past the argument.
+TEST_F(Conditional, CallUnterminatedInArgument)
+{
+    const Result r = Preprocess("#define F(x) [x]\n#define A F(1\nF(A) 2)\nend\n");
+    EXPECT_NE(r.exit_code, 0);
+    EXPECT_NE(r.out.find("2)\nend"), std::string::npos) << r.out;
+}

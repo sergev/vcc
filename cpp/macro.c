@@ -777,7 +777,7 @@ static char *unread_token(void)
 // The token just scanned is a newline, and *p is past it.  Does the next line begin
 // with a '#'?  *p moves if the buffer had to be refilled to tell.
 //
-static int directive_follows(char **p)
+int directive_follows(char **p)
 {
     long n = 0; // blanks at the start of the line
 
@@ -966,12 +966,17 @@ char *expand_macro(char *p, struct symtab *sp)
                 for (;;) {
                     cpp.out_ptr = cpp.tok_ptr = p;
                     p                         = scan_token(p);
-                    if (in_directive && *cpp.tok_ptr == '\n') {
-                        pperror("unterminated call of macro '%s'", sp->name);
+                    // The one newline in an argument being prescanned is its end.
+                    if (*cpp.tok_ptr == '\n' && !spans_lines) {
                         cpp.paren_level = 0;
                         --cpp.false_level;
                         cpp.scan_tab = scan_tab;
-                        p            = push_char(unread_token(), '0'); // stands for the call
+                        p            = unread_token();
+                        pperror("unterminated call of macro '%s'", sp->name);
+                        if (in_directive)
+                            p = push_char(p, '0'); // stands for the call
+                        else
+                            fputs(sp->name, cpp.out_file);
                         cpp.out_ptr = cpp.tok_ptr = p;
                         free(scratch);
                         return (p);
@@ -991,8 +996,14 @@ char *expand_macro(char *p, struct symtab *sp)
                     if (cpp.char_class[(unsigned char)*cpp.tok_ptr] == IDENT &&
                         token_is_painted(cpp.tok_ptr, p))
                         *ca++ = (char)NOEXPAND_MARK;
-                    if (*cpp.tok_ptr == '\n')
-                        *cpp.tok_ptr = ' '; // white space (§6.10.3p10); its line is counted
+                    if (*cpp.tok_ptr == '\n') {
+                        // white space (§6.10.3p10); its line is counted
+                        if (ca[-1] != ' ')
+                            *ca++ = ' ';
+                        if (directive_follows(&p))
+                            p = call_directives(p);
+                        continue;
+                    }
                     while (cpp.tok_ptr < p)
                         *ca++ = *cpp.tok_ptr++;
                     if (ca > &acttxt[BUFSIZ])
