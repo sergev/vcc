@@ -230,6 +230,13 @@ nine F)");
     EXPECT_EQ(LineOf(r.out, "nine"), 9);
 }
 
+// The lines owed for one call are not owed again for the next.
+TEST_F(LineControl, LinesAfterCallThenBareName)
+{
+    const Result r = Preprocess("#define F(x) [x]\nF\n(1)\nF\nfive\n");
+    EXPECT_EQ(LineOf(r.out, "five"), 5);
+}
+
 // A name at the end of a header is followed by the text after the #include.
 TEST_F(LineControl, LinesAfterBareNameInHeader)
 {

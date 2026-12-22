@@ -838,7 +838,7 @@ char *expand_macro(char *p, struct symtab *sp)
     int in_directive = IN_SLOW_SCAN(); // in a #if: the call may not leave the line
     int spans_lines  = !in_directive && cpp.arg_depth == 0; // it may take many lines
     int start_line   = cpp.line_no[cpp.inc_level];
-    int owed         = cpp.pending_nl;
+    int owed;
 
     if (0 == (vp = sp->value))
         return (p);
@@ -867,6 +867,7 @@ char *expand_macro(char *p, struct symtab *sp)
     cpp.recur_bound_adj = 0; // new target for decrease in level
     cpp.macro_name      = sp->name;
     flush_output();
+    owed = cpp.pending_nl;
     if (sp == cpp.sym_pragma_op) // _Pragma("...") operator (§6.10.9)
         return pragma_operator(p);
     scratch = malloc(ACTTXT_SIZE + EXPTXT_SIZE + STRBUF_SIZE);
