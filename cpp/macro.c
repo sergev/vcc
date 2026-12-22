@@ -563,7 +563,7 @@ static int stringize(const char *a0, const char *a1, char *out)
 
 //
 // Copy the raw argument text [a0,a1) to out[cap] NUL-terminated, unexpanded --
-// what expand_text falls back to on each of its three give-up paths.
+// what expand_text falls back to on each of its give-up paths.  Returns NULL if out is too small.
 //
 static char *raw_text(const char *a0, const char *a1, char *out, int cap)
 {
@@ -572,16 +572,16 @@ static char *raw_text(const char *a0, const char *a1, char *out, int cap)
     while (a0 < a1 && w < out + cap - 1)
         *w++ = *a0++;
     *w = '\0';
-    return out;
+    return a0 < a1 ? NULL : out;
 }
 
 //
 // Expand the raw argument text [a0,a1) to its fully macro-expanded form and store
-// it, NUL-terminated, at out[cap]; return out.  A normal parameter substitutes
-// this *expanded* argument (§6.10.3.1p2), which is what lets the STR/XSTR
-// stringize-through-indirection idiom yield the expanded value.  The engine is
-// reused over an isolated buffer whose output is captured through a memory
-// stream; every global the scanner touches is saved and restored around the run.
+// it, NUL-terminated, at out[cap]; return out, or NULL if it did not fit and is cut short.  A
+// normal parameter substitutes this *expanded* argument (§6.10.3.1p2), which is what lets the
+// STR/XSTR stringize-through-indirection idiom yield the expanded value.  The engine is reused over
+// an isolated buffer whose output is captured through a memory stream; every global the scanner
+// touches is saved and restored around the run.
 //
 char *expand_text(const char *a0, const char *a1, char *out, int cap)
 {
@@ -639,6 +639,7 @@ char *expand_text(const char *a0, const char *a1, char *out, int cap)
 
     char *mbuf  = NULL;
     size_t mlen = 0;
+    int cut     = 0; // does the expansion not fit?
     FILE *mf    = open_memstream(&mbuf, &mlen);
     if (mf == NULL) { // capture unavailable: fall back to raw text
         free(subarena);
@@ -696,11 +697,12 @@ char *expand_text(const char *a0, const char *a1, char *out, int cap)
         size_t i;
         for (i = 0; i < mlen && w < out + cap - 1; i++)
             *w++ = mbuf[i];
+        cut = i < mlen;
     }
     *w = '\0';
     free(mbuf);
     free(subarena);
-    return out;
+    return cut ? NULL : out;
 }
 
 //
@@ -811,6 +813,19 @@ static int end_call(int start_line, int owed)
 }
 
 //
+// Is there room for n more bytes of arguments between p and end?  The first time there
+// is not, say so and set *full: the rest of the call is then read but not stored.
+//
+static int args_fit(const char *p, const char *end, long n, int *full, const char *name)
+{
+    if (!*full && n > end - p) {
+        pperror("the arguments of macro '%s' are too long", name);
+        *full = 1;
+    }
+    return !*full;
+}
+
+//
 // Expand a macro call.  sp is the macro; p points just past its name.  For a
 // function-like macro we first scan the "(actual, actual, ...)" argument list.
 // Then we push the stored body onto the front of the input (in reverse), and
@@ -894,11 +909,13 @@ char *expand_macro(char *p, struct symtab *sp)
     // pointer to each one in actual[].  Expansion is suppressed while we do this.
     if (0 != (params = *--vp & 0xFF)) { // definition calls for params
         char **pa;
-        int variadic; // last formal is __VA_ARGS__: absorbs all trailing actuals
-        int nformals; // number of formals (incl. __VA_ARGS__)
-        int takes;    // number of arguments it takes, for a message: none for foo()
-        ca = acttxt;
-        pa = actual;
+        int variadic;            // last formal is __VA_ARGS__: absorbs all trailing actuals
+        int nformals;            // number of formals (incl. __VA_ARGS__)
+        int takes;               // number of arguments it takes, for a message: none for foo()
+        int full            = 0; // there is no more room for the arguments
+        const char *act_end = acttxt + ACTTXT_SIZE;
+        ca                  = acttxt;
+        pa                  = actual;
         if (params == 0xFF) {
             params   = 1; // #define foo() ...
             variadic = 0;
@@ -962,7 +979,9 @@ char *expand_macro(char *p, struct symtab *sp)
                 // The variadic argument (the last formal) absorbs the rest of the
                 // list, so top-level commas do not end it (§6.10.3).
                 int collecting_va = variadic && (pa - actual) == nformals - 1;
-                *ca++             = '\0';
+                int stored        = args_fit(ca, act_end, 1, &full, sp->name);
+                if (stored)
+                    *ca++ = '\0';
                 for (;;) {
                     cpp.out_ptr = cpp.tok_ptr = p;
                     p                         = scan_token(p);
@@ -991,28 +1010,29 @@ char *expand_macro(char *p, struct symtab *sp)
                         --params;
                         break;
                     }
-                    // A painted name must stay so once the call has left the
-                    // expansion that painted it.
-                    if (cpp.char_class[(unsigned char)*cpp.tok_ptr] == IDENT &&
-                        token_is_painted(cpp.tok_ptr, p))
-                        *ca++ = (char)NOEXPAND_MARK;
                     if (*cpp.tok_ptr == '\n') {
                         // white space (§6.10.3p10); its line is counted
-                        if (ca[-1] != ' ')
+                        if (args_fit(ca, act_end, 1, &full, sp->name) && ca[-1] != ' ')
                             *ca++ = ' ';
                         if (directive_follows(&p))
                             p = call_directives(p);
                         continue;
                     }
+                    // one more byte than the token, for a mark
+                    if (!args_fit(ca, act_end, p - cpp.tok_ptr + 1, &full, sp->name))
+                        continue;
+                    // A painted name must stay so once the call has left the
+                    // expansion that painted it.
+                    if (cpp.char_class[(unsigned char)*cpp.tok_ptr] == IDENT &&
+                        token_is_painted(cpp.tok_ptr, p))
+                        *ca++ = (char)NOEXPAND_MARK;
                     while (cpp.tok_ptr < p)
                         *ca++ = *cpp.tok_ptr++;
-                    if (ca > &acttxt[BUFSIZ])
-                        pperror("the arguments of macro '%s' are too long", sp->name);
                 }
-                if (pa >= &actual[MAXFRM])
+                if (pa < &actual[MAXFRM])
+                    *pa++ = stored ? ca : &""[1];
+                else if (nformals - params == MAXFRM + 1) // say it once
                     pperror("macro '%s' passed more than %d arguments", sp->name, MAXFRM);
-                else
-                    *pa++ = ca;
             }
         }
         // A variadic macro may omit the trailing variadic argument entirely (GNU
@@ -1058,8 +1078,19 @@ char *expand_macro(char *p, struct symtab *sp)
                     continue;
                 while (a0[-1] != '\0') // start of this raw actual's text
                     --a0;
+                if (full || exptxt + EXPTXT_SIZE - ep < 2) { // room for two nuls
+                    expanded[k] = &""[1];
+                    if (!full && a1 > a0) {
+                        full = 1;
+                        pperror("the expanded arguments of macro '%s' are too long", sp->name);
+                    }
+                    continue;
+                }
                 *ep++ = '\0';
-                expand_text(a0, a1, ep, (int)(exptxt + EXPTXT_SIZE - ep));
+                if (expand_text(a0, a1, ep, (int)(exptxt + EXPTXT_SIZE - ep)) == NULL) {
+                    full = 1;
+                    pperror("the expanded arguments of macro '%s' are too long", sp->name);
+                }
                 ep += strlen(ep);
                 expanded[k] = ep; // end pointer (leading '\0' stops the reader)
                 ep++;
