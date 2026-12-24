@@ -25,10 +25,6 @@ static Value eval_term(void);
 
 #define BITS (int)(8 * sizeof(intmax_t)) // a shift by this or more is out of range
 
-// Nonzero while parsing an operand that is not evaluated: the right side of a decided
-// && or ||, or the branch of ?: not taken.  Division by zero is no error there.
-static int unevaluated;
-
 static Value value(intmax_t v, int u)
 {
     Value r = { v, u };
@@ -113,7 +109,7 @@ static Value apply_op(int op, Value a, Value b)
     case '/':
     case '%':
         if (sb == 0) {
-            if (!unevaluated)
+            if (!cpp.unevaluated)
                 pperror(op == '/' ? "division by zero in '#if'" : "remainder by zero in '#if'");
             return value(0, u);
         }
@@ -183,14 +179,14 @@ static Value eval_binary(int min_prec)
         if (op == '?') {
             int skip_mid = !val.v, skip_els = !skip_mid;
 
-            unevaluated += skip_mid;
+            cpp.unevaluated += skip_mid;
             Value mid = eval_binary(precedence(','));
-            unevaluated -= skip_mid;
+            cpp.unevaluated -= skip_mid;
             if (!match(':'))
                 pperror("expected ':' in '#if'");
-            unevaluated += skip_els;
+            cpp.unevaluated += skip_els;
             Value els = eval_binary(prec);
-            unevaluated -= skip_els;
+            cpp.unevaluated -= skip_els;
             val   = skip_mid ? els : mid;
             val.u = mid.u || els.u;
         } else if (op == '=') {
@@ -199,9 +195,9 @@ static Value eval_binary(int min_prec)
         } else {
             int skip = (op == ANDAND && !val.v) || (op == OROR && val.v);
 
-            unevaluated += skip;
+            cpp.unevaluated += skip;
             Value rhs = eval_binary(prec + 1);
-            unevaluated -= skip;
+            cpp.unevaluated -= skip;
             val = apply_op(op, val, rhs);
         }
     }

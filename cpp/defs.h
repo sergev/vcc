@@ -264,6 +264,8 @@ struct cppstate {
     int look_token;      // one-token lookahead: type of the next token
     intmax_t look_value; // value that went with the lookahead token
     int look_unsigned;   // ... and its signedness
+    int unevaluated;     // nonzero in an operand that is not evaluated (the right side of a
+                         // decided && or ||, the branch of ?: not taken): no error for x/0
 };
 
 extern struct cppstate cpp; // the single global instance, defined in cpp.c
