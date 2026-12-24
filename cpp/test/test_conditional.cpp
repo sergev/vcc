@@ -51,6 +51,14 @@ TEST_F(Conditional, Operators)
         "OK");
 }
 
+// '&' binds tighter than '^', and '^' tighter than '|'.
+TEST_F(Conditional, BitwisePrecedence)
+{
+    EXPECT_TOKENS("#if (1 | 1 ^ 1) == 1\nyes\n#else\nno\n#endif\n", "yes");
+    EXPECT_TOKENS("#if (1 ^ 1 | 1) == 1\nyes\n#else\nno\n#endif\n", "yes");
+    EXPECT_TOKENS("#if (1 ^ 1 & 0) == 1\nyes\n#else\nno\n#endif\n", "yes");
+}
+
 // §6.10.1p4: character constants are permitted in the controlling expression.
 TEST_F(Conditional, CharacterConstant)
 {

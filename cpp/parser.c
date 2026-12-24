@@ -62,35 +62,36 @@ int precedence(int token)
     case ANDAND:
         return 5;
     case '|':
-    case '^':
         return 6;
-    case '&':
+    case '^':
         return 7;
+    case '&':
+        return 8;
     case EQ:
     case NE:
-        return 8;
+        return 9;
     case '<':
     case '>':
     case LE:
     case GE:
-        return 9;
+        return 10;
     case LS:
     case RS:
-        return 10;
+        return 11;
     case '+':
     case '-':
-        return 11;
+        return 12;
     case '*':
     case '/':
     case '%':
-        return 12;
+        return 13;
     case '!':
     case '~':
     case UMINUS:
-        return 13;
+        return 14;
     case '(':
     case '.':
-        return 14;
+        return 15;
     default:
         return 0;
     }
